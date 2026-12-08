@@ -56,6 +56,11 @@
   details.tool .body p{margin:8px 0;color:var(--text)}
   details.tool .body p.tip{color:var(--accent2)}
   details.tool .body code{background:var(--panel2);padding:1px 5px;border-radius:4px;color:#cfe3ff}
+  .install-btn{display:block;max-width:520px;margin:0 auto 22px;padding:12px 18px;text-align:center;
+               text-decoration:none;color:#0b1220;background:var(--accent2);border-radius:12px;
+               font-weight:700;font-size:15px}
+  .install-btn:hover{filter:brightness(1.08)}
+  .install-btn small{display:block;font-weight:400;font-size:12px;color:#0b1220;opacity:.75;margin-top:2px}
 </style>
 </head>
 <body>
@@ -66,6 +71,8 @@
   <p class="sub">Class portal &mdash; static backup mirror of the live class portal.</p>
   <p class="host">Backup copy served from GitHub Pages. The live demo stack runs on the trainer's machine during class.</p>
 </header>
+
+<a class="install-btn" href="install.html">Install the demo on your own laptop <small>Optional &mdash; step-by-step instructions for Linux, macOS and Windows</small></a>
 
 <div class="note">Buttons marked <b>&ldquo;class network only&rdquo;</b> need the live demo, which is only reachable on the trainer's network or your <code>localhost</code> if you installed the demo yourself. Ask the trainer for the current address.</div>
 

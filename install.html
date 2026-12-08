@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install the Astronomy Shop demo on your own laptop</title>
+<link rel="stylesheet" href="lab/lab.css">
+<style>
+  .tabs{display:flex;gap:8px;justify-content:center;margin:0 0 20px;flex-wrap:wrap}
+  .tabs button{background:var(--panel);border:1px solid var(--line);color:var(--muted);
+               border-radius:10px;padding:10px 18px;font-size:14px;font-weight:600;cursor:pointer}
+  .tabs button:hover{border-color:var(--accent);color:var(--text)}
+  .tabs button.active{background:var(--accent);border-color:var(--accent);color:#0b1220}
+  .os-tag{display:inline-block;font-size:11px;border:1px solid var(--line);border-radius:20px;
+          padding:1px 8px;color:var(--muted);margin-left:8px;vertical-align:middle}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <a href=".">← Class portal</a>
+  <nav>
+    <a href="lab/index.html">Guided labs</a>
+  </nav>
+</div>
+
+<main class="wrap">
+<header class="hero">
+  <p class="eyebrow">Optional setup &middot; 10&ndash;15 minutes</p>
+  <h1>Install the Astronomy Shop demo on your own laptop</h1>
+  <p class="lead">The class machine already runs the demo on the network, so a local install is optional &mdash; but it makes the labs smoother and lets you keep experimenting after the course. Pick your operating system below.</p>
+</header>
+
+<div class="tabs" role="tablist">
+  <button data-os="linux" class="active">Linux (Ubuntu)</button>
+  <button data-os="macos">macOS</button>
+  <button data-os="windows">Windows</button>
+</div>
+
+<section class="step">
+  <h2><span class="num">0</span> What you need first</h2>
+  <ul>
+    <li><b>6 GB of free RAM</b> for the full demo, or <b>3 GB</b> for minimal mode.</li>
+    <li><b>14 GB of free disk space</b> for the container images.</li>
+    <li>Nothing else &mdash; the demo runs from pre-built container images. No Java, Go or Node installation needed.</li>
+  </ul>
+</section>
+
+<section class="step">
+  <h2><span class="num">1</span> Install Docker, Git and Make</h2>
+
+  <div data-os="linux">
+    <h3>Linux (Ubuntu) <span class="os-tag">tab: Linux</span></h3>
+    <p>Open a terminal and install the basics, then add the official Docker Engine with the Compose plugin:</p>
+    <div class="code" data-lang="bash"><pre><code># Update packages and install basic tools
+sudo apt update && sudo apt install -y git make curl ca-certificates
+
+# Install Docker Engine and Docker Compose v2 with the official script
+curl -fsSL https://docker.com -o get-docker.sh
+sudo sh get-docker.sh
+
+# Let your user run Docker without sudo (log out and back in afterward)
+sudo usermod -aG docker $USER
+newgrp docker</code></pre></div>
+  </div>
+
+  <div data-os="macos" style="display:none">
+    <h3>macOS <span class="os-tag">tab: macOS</span></h3>
+    <p>Use Docker Desktop &mdash; it ships with Docker Compose v2 built in, and no sudo or group setup is needed.</p>
+    <div class="code" data-lang="bash"><pre><code># Option A: Homebrew
+brew install --cask docker
+# Then open Docker from your Applications folder once
+
+# Option B: download the installer
+# https://www.docker.com/products/docker-desktop/
+
+# git and make arrive with Apple's Command Line Tools
+xcode-select --install</code></pre></div>
+    <p class="tip">Give Docker enough memory: Docker Desktop &rarr; Settings &rarr; Resources &rarr; at least 6 GB, then Apply &amp; Restart.</p>
+  </div>
+
+  <div data-os="windows" style="display:none">
+    <h3>Windows <span class="os-tag">tab: Windows</span></h3>
+    <p>Use PowerShell. Docker Desktop ships with Docker Compose v2 and handles all permissions for you.</p>
+    <div class="code" data-lang="powershell"><pre><code># Install Docker Desktop and Git
+winget install -e --id Docker.DockerDesktop
+winget install -e --id Git.Git
+
+# If Windows asks for WSL2, enable it and reboot:
+wsl --install</code></pre></div>
+    <p class="warn">Launch <b>Docker Desktop</b> and wait until it says &ldquo;Docker Desktop is running&rdquo; before continuing. Reopen your terminal after installing so PATH updates apply.</p>
+  </div>
+
+  <p>Verify that Docker Compose v2 is active (all operating systems):</p>
+  <div class="code" data-lang="bash"><pre><code>docker compose version</code></pre></div>
+  <div class="expected"><pre><code>Docker Compose version v2.x.x</code></pre></div>
+</section>
+
+<section class="step">
+  <h2><span class="num">2</span> Download the demo</h2>
+  <div data-os="windows" style="display:none">
+    <p>Run these in PowerShell:</p>
+    <div class="code" data-lang="powershell"><pre><code>git clone https://github.com/open-telemetry/opentelemetry-demo.git
+cd opentelemetry-demo</code></pre></div>
+  </div>
+  <div data-os="linux">
+    <p>Run these in your terminal:</p>
+    <div class="code" data-lang="bash"><pre><code>git clone https://github.com/open-telemetry/opentelemetry-demo.git
+cd opentelemetry-demo</code></pre></div>
+  </div>
+  <div data-os="macos" style="display:none">
+    <p>Run these in your terminal:</p>
+    <div class="code" data-lang="bash"><pre><code>git clone https://github.com/open-telemetry/opentelemetry-demo.git
+cd opentelemetry-demo</code></pre></div>
+  </div>
+  <p class="tip">No GitHub account is needed &mdash; the repository is public.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">3</span> Start the Astronomy Shop</h2>
+  <p>Pick a mode. Both pull the same pre-built images, so startup takes a few minutes, not twenty.</p>
+
+  <div class="os">
+    <div class="card">
+      <h4>Full mode &mdash; recommended</h4>
+      <p>All microservices plus Grafana, Jaeger, Prometheus and OpenSearch. Needs ~6 GB free RAM.</p>
+      <div data-os="linux"><div class="code" data-lang="bash"><pre><code>make start</code></pre></div></div>
+      <div data-os="macos" style="display:none"><div class="code" data-lang="bash"><pre><code>make start</code></pre></div></div>
+      <div data-os="windows" style="display:none"><div class="code" data-lang="powershell"><pre><code>docker compose up --no-build -d</code></pre></div></div>
+    </div>
+    <div class="card">
+      <h4>Minimal mode &mdash; low-RAM laptops</h4>
+      <p>A lighter set of services, for laptops with 8 GB total RAM. Needs ~3 GB free.</p>
+      <div data-os="linux"><div class="code" data-lang="bash"><pre><code>make start-minimal</code></pre></div></div>
+      <div data-os="macos" style="display:none"><div class="code" data-lang="bash"><pre><code>make start-minimal</code></pre></div></div>
+      <div data-os="windows" style="display:none"><div class="code" data-lang="powershell"><pre><code># Open docker-compose.yaml and remove services marked "minimal" exclusions,
+# or use the full mode above if you have the RAM.
+docker compose up --no-build -d</code></pre></div></div>
+    </div>
+  </div>
+
+  <p>Prefer plain Docker commands (any OS, any mode)? The direct equivalent of full mode is:</p>
+  <div class="code" data-lang="bash"><pre><code>docker compose up --no-build -d</code></pre></div>
+  <p class="tip">On Windows, use the <code class="inline">docker compose</code> commands shown in the tabs &mdash; <code class="inline">make</code> is not usually installed there.</p>
+
+  <p>Give the containers 2&ndash;3 minutes to pass their health checks. Watch the progress with:</p>
+  <div class="code" data-lang="bash"><pre><code>docker compose ps</code></pre></div>
+  <div class="expected"><pre><code>NAME              IMAGE                              STATUS
+frontend           ghcr.io/open-telemetry/demo:...    Up (healthy)
+frontend-proxy     ghcr.io/open-telemetry/demo:...    Up (healthy)
+...                 ...                                Up (healthy)</code></pre></div>
+</section>
+
+<section class="step">
+  <h2><span class="num">4</span> Open the store and the observability UIs</h2>
+  <p>Once the containers are healthy, open these local endpoints in your browser:</p>
+  <table>
+    <tr><th>Service</th><th>URL</th></tr>
+    <tr><td>Astronomy Shop storefront</td><td><a href="http://localhost:8080/">http://localhost:8080/</a></td></tr>
+    <tr><td>Jaeger UI (distributed traces)</td><td><a href="http://localhost:8080/jaeger/ui/">http://localhost:8080/jaeger/ui/</a></td></tr>
+    <tr><td>Grafana (metrics &amp; dashboards)</td><td><a href="http://localhost:8080/grafana/">http://localhost:8080/grafana/</a></td></tr>
+    <tr><td>Feature Flags UI (flagd)</td><td><a href="http://localhost:8080/feature">http://localhost:8080/feature</a></td></tr>
+    <tr><td>Load Generator (Locust)</td><td><a href="http://localhost:8080/loadgen/">http://localhost:8080/loadgen/</a></td></tr>
+    <tr><td>Prometheus (full mode only)</td><td><a href="http://localhost:9090/">http://localhost:9090/</a></td></tr>
+  </table>
+
+  <h3>Where is Prometheus? Isn't it included?</h3>
+  <p>Yes &mdash; in the <b>full</b> deployment Prometheus runs on port <code class="inline">9090</code>. Unlike Jaeger, Grafana and the Feature Flags UI, which are routed through the Envoy frontend-proxy under <code class="inline">:8080</code>, Prometheus is <b>not</b> exposed under a subpath. Open <code class="inline">http://localhost:9090</code> directly.</p>
+  <ul>
+    <li><b>Direct web UI.</b> Run PromQL queries and inspect targets at <code class="inline">http://localhost:9090</code>.</li>
+    <li><b>OTLP ingestion.</b> Prometheus does not scrape every microservice one by one &mdash; the OpenTelemetry Collector pushes metrics to it over its native OTLP endpoint.</li>
+    <li><b>Grafana data source.</b> Grafana connects to <code class="inline">http://prometheus:9090</code> on the internal Docker network to power the pre-built dashboards.</li>
+    <li><b>Minimal mode.</b> <code class="inline">make start-minimal</code> excludes Prometheus to save memory &mdash; use full mode if you want metrics.</li>
+  </ul>
+</section>
+
+<section class="step">
+  <h2><span class="num">5</span> Use the demo in the lab exercises</h2>
+  <p>With a local install, every lab works unchanged: when an exercise says to set <code class="inline">DEMO_HOST</code>, use <code class="inline">localhost</code>.</p>
+  <div class="code" data-lang="bash"><pre><code># Linux &amp; macOS
+export DEMO_HOST=localhost
+
+# Windows PowerShell
+$env:DEMO_HOST = "localhost"</code></pre></div>
+  <p>The class network demo works too &mdash; just use the trainer's address shown on the class portal instead. Both paths are supported throughout the labs.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">6</span> Stop and clean up</h2>
+  <p>When you finish exploring, shut the containers down to free your laptop's RAM (same commands in PowerShell):</p>
+  <div class="code" data-lang="bash"><pre><code># Stop all running containers
+docker compose down</code></pre></div>
+  <p>Optional &mdash; also remove the downloaded images and volumes to reclaim ~14 GB of disk space:</p>
+  <div class="code" data-lang="bash"><pre><code>docker compose down -v --rmi all</code></pre></div>
+  <p class="tip">Run the start command again any time &mdash; the images stay cached unless you removed them.</p>
+</section>
+
+<section class="step">
+  <h2>Troubleshooting</h2>
+  <table>
+    <tr><th>Symptom</th><th>What to check</th></tr>
+    <tr><td><code class="inline">permission denied</code> running docker <span class="os-tag">Linux</span></td><td>Your user is not in the docker group yet. Log out and back in after <code class="inline">usermod</code>, or use <code class="inline">sudo docker ...</code> for now.</td></tr>
+    <tr><td><code class="inline">docker: command not found</code> <span class="os-tag">macOS</span></td><td>Open the Docker application from your Applications folder once &mdash; that finishes the install and puts docker on your PATH.</td></tr>
+    <tr><td>&ldquo;Docker Desktop is not running&rdquo; <span class="os-tag">Windows &amp; macOS</span></td><td>Start the Docker Desktop app and wait for the green &ldquo;running&rdquo; status before using docker commands.</td></tr>
+    <tr><td>WSL2 error on Windows <span class="os-tag">Windows</span></td><td>Run <code class="inline">wsl --install</code> in PowerShell, reboot, then start Docker Desktop again.</td></tr>
+    <tr><td>Port 8080 already in use <span class="os-tag">all</span></td><td>Another web service is running. Stop it, or check <code class="inline">docker compose ps</code> for a leftover stack from an earlier run.</td></tr>
+    <tr><td>Containers stay <code class="inline">unhealthy</code> <span class="os-tag">all</span></td><td>Give them 2&ndash;3 minutes, then check free RAM (<code class="inline">free -h</code> on Linux, Docker Desktop &rarr; Resources elsewhere). Under 6 GB free, use minimal mode.</td></tr>
+    <tr><td><code class="inline">localhost:9090</code> does not respond <span class="os-tag">all</span></td><td>You are in minimal mode, which excludes Prometheus. Restart with full mode.</td></tr>
+  </table>
+</section>
+
+<div class="next">
+  <a href="lab/index.html"><small>Continue with</small><b>Guided labs →</b></a>
+  <a href="."><small>Back to</small><b>Class portal</b></a>
+</div>
+</main>
+
+<script>
+(function () {
+  var saved = null;
+  try { saved = localStorage.getItem('install-os'); } catch (e) {}
+  var os = (['linux','macos','windows'].indexOf(saved) >= 0) ? saved : 'linux';
+  function show(target) {
+    os = target;
+    document.querySelectorAll('[data-os]').forEach(function (el) {
+      el.style.display = (el.dataset.os === os) ? '' : 'none';
+    });
+    document.querySelectorAll('.tabs button').forEach(function (btn) {
+      btn.classList.toggle('active', btn.dataset.os === os);
+    });
+    try { localStorage.setItem('install-os', os); } catch (e) {}
+  }
+  document.querySelectorAll('.tabs button').forEach(function (btn) {
+    btn.addEventListener('click', function () { show(btn.dataset.os); });
+  });
+  show(os);
+})();
+</script>
+<script src="lab/lab.js"></script>
+</body>
+</html>
