@@ -55,6 +55,19 @@
   ul{padding-left:20px} li{margin:4px 0}
   .cols{display:grid;grid-template-columns:1fr 1fr;gap:18px}
   @media(max-width:780px){.cols{grid-template-columns:1fr}}
+  details.tool{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+               padding:0;margin:10px 0;overflow:hidden}
+  details.tool summary{cursor:pointer;list-style:none;padding:12px 16px;font-weight:600;
+                        color:var(--accent);display:flex;justify-content:space-between;
+                        align-items:center;gap:10px}
+  details.tool summary::-webkit-details-marker{display:none}
+  details.tool summary::after{content:"+";color:var(--muted);font-size:16px;flex:0 0 auto}
+  details.tool[open] summary::after{content:"–"}
+  details.tool summary:hover{background:var(--panel2)}
+  details.tool .body{padding:0 16px 14px;border-top:1px solid var(--line)}
+  details.tool .body p{margin:8px 0;color:var(--text)}
+  details.tool .body p.tip{color:var(--accent2)}
+  details.tool .body code{background:var(--panel2);padding:1px 5px;border-radius:4px;color:#cfe3ff}
 </style>
 </head>
 <body>
@@ -78,6 +91,89 @@
   <a class="card" href="http://{{HOST}}:8089/"><span class="port">8089</span><span class="name">Load generator</span><span class="desc">Locust traffic generator producing continuous shop traffic.</span></a>
   <a class="card" href="http://{{HOST}}:8000/"><span class="port">8000</span><span class="name">Telemetry docs</span><span class="desc">The upstream demo documentation site.</span></a>
 </div>
+
+<h2>What each tool is &mdash; expand before you click</h2>
+<p class="sub">Click a heading to read a short explanation of the tool, what it does in this demo, and what to look for once it is open. Click again to collapse it.</p>
+
+<details class="tool">
+  <summary>Astronomy Shop &mdash; the demo application</summary>
+  <div class="body">
+    <p>The shop is a fake e-commerce site for telescopes and accessories. It is not one program: clicking &ldquo;add to cart&rdquo; or &ldquo;checkout&rdquo; sends requests through a chain of small services &mdash; cart, checkout, payment, shipping, currency, email &mdash; each running in its own container.</p>
+    <p>Every service is <b>instrumented</b>: it emits metrics, traces and logs as it works. That is the whole point of the demo &mdash; a realistic request flow you can observe end to end.</p>
+    <p class="tip">When you open it: add an item and check out once. Then find <b>your own</b> request in Jaeger and Grafana. Trace IDs connect what you did in the browser to the telemetry underneath.</p>
+  </div>
+</details>
+
+<details class="tool">
+  <summary>Prometheus &mdash; the metrics database</summary>
+  <div class="body">
+    <p>Prometheus stores <b>numeric time series</b>: request counts, error counts, memory and CPU per container, and so on, each sample labelled with the service it came from. You ask it questions in <b>PromQL</b>, its query language.</p>
+    <p>Unlike classic Prometheus setups, this demo does <b>not scrape</b> the services. Each service pushes its metrics over OTLP to the collector, which forwards them to Prometheus. That is why the <i>Targets</i> page looks nearly empty &mdash; it is not broken.</p>
+    <p class="tip">When you open it: try <code>sum by (service_name) (rate(http_server_request_duration_seconds_count[5m]))</code> in the query box to see requests per second per service. Exercise 1 in the labs teaches PromQL from the command line.</p>
+  </div>
+</details>
+
+<details class="tool">
+  <summary>Grafana &mdash; the visualization layer</summary>
+  <div class="body">
+    <p>Grafana does not store anything itself. It queries the three backends &mdash; Prometheus (metrics), Jaeger (traces) and OpenSearch (logs) &mdash; and draws dashboards on top of them. It is the only place in the stack where all three signals meet.</p>
+    <p>Use the pre-built dashboards for an overview, and <b>Explore</b> to run your own ad-hoc queries against any data source.</p>
+    <p class="tip">When you open it: look at the <i>Service Health</i> or span-metrics dashboards first. Then try Explore &rarr; OpenSearch and search <code>body:"Payment request failed"</code> to see raw logs.</p>
+  </div>
+</details>
+
+<details class="tool">
+  <summary>Jaeger &mdash; the trace viewer</summary>
+  <div class="body">
+    <p>A <b>trace</b> is the journey of one request through the system. Each hop a request makes &mdash; frontend &rarr; checkout &rarr; payment &mdash; is a <b>span</b> inside that trace, with timings and an error status. Jaeger stores traces and lets you search them.</p>
+    <p>Traces answer the question metrics cannot: <i>where</i> in the chain did time go, or where did the error actually happen?</p>
+    <p class="tip">When you open it: pick service <code>payment</code>, find a trace with a red span, and open the <code>charge</code> span. Its error message is what the payment-failure demo produces. Traces live in memory here, so they vanish if the stack restarts.</p>
+  </div>
+</details>
+
+<details class="tool">
+  <summary>OpenSearch &mdash; the log store</summary>
+  <div class="body">
+    <p>Every service writes log lines; the collector forwards them all into OpenSearch, a search engine for documents. Logs are stored per day in indices named <code>otel-logs-YYYY-MM-DD</code>, and each log keeps the service, severity, message, and often the trace ID that produced it.</p>
+    <p>Grafana queries this same data for its log panels &mdash; the URL here is the raw API behind them.</p>
+    <p class="tip">When you open it: this is the JSON API, not a pretty UI. Grafana Explore is the friendlier window onto the same logs. Students mostly use OpenSearch through Grafana or Python (Exercise 5).</p>
+  </div>
+</details>
+
+<details class="tool">
+  <summary>OpenTelemetry Collector &mdash; the telemetry hub</summary>
+  <div class="body">
+    <p>The collector is the plumbing in the middle. Every service sends metrics, traces and logs to it over <b>OTLP</b> (ports 4317/4318). It batches, processes and fans them out: traces to Jaeger, metrics to Prometheus, logs to OpenSearch. It also scrapes container stats and the databases.</p>
+    <p>Without the collector you would have to configure every backend connection in every service. With it, services have exactly one place to send telemetry.</p>
+    <p class="tip">Not clickable &mdash; it has no UI. You will meet it in the labs as the thing behind <code>localhost:4318</code>, and on the diagram in <i>How it all connects</i>.</p>
+  </div>
+</details>
+
+<details class="tool">
+  <summary>Feature flags (flagd) &mdash; the failure switch</summary>
+  <div class="body">
+    <p><b>flagd</b> serves feature flags: named toggles the services read at runtime. This demo uses one flag, <code>paymentFailure</code>, to decide whether the payment service rejects charges.</p>
+    <p>This is how we manufacture incidents on demand: flip the flag, and every checkout fails &mdash; flip it back, and they succeed. Nothing is redeployed; the services re-read the flag.</p>
+    <p class="tip">When you open it: set <code>paymentFailure</code> to <code>off</code> first for a working checkout, then to <code>100%</code> and try again. The difference you just created is what you will find in Jaeger and the logs.</p>
+  </div>
+</details>
+
+<details class="tool">
+  <summary>Load generator (Locust) &mdash; the traffic source</summary>
+  <div class="body">
+    <p>A quiet demo produces no telemetry. The load generator continuously simulates shoppers: browsing, adding to carts, checking out &mdash; so metrics, traces and logs keep flowing whether or not a human is clicking.</p>
+    <p>It is a Locust instance, and you can watch or steer the traffic from its web UI.</p>
+    <p class="tip">When you open it: you can see the current user count and charts of requests per second. If you stop it, the dashboards go flat &mdash; that is expected.</p>
+  </div>
+</details>
+
+<details class="tool">
+  <summary>Telemetry docs &mdash; the reference shelf</summary>
+  <div class="body">
+    <p>This is the upstream OpenTelemetry demo documentation: what each service emits, which metrics and attributes exist, and how the demo is wired. Useful when you want to check whether a metric name you invented actually exists.</p>
+    <p class="tip">When you open it: search it before guessing metric names in PromQL &mdash; the registry of attributes is authoritative.</p>
+  </div>
+</details>
 
 <h2>How it all connects</h2>
 <div class="flow">
