@@ -13,5 +13,5 @@ https://decentricity.github.io/aimonitoring/
 The OpenTelemetry Astronomy Shop demo installation is intentionally **not**
 included. It is installed separately (locally or on the class machine).
 
-Material is mirrored from the class machine; the lab pages under `lab/` are the
-same pages served at the demo's landing page.
+Material is mirrored from the class machine; the pages here are the same lab
+pages served at the demo's landing page, converted to static links.

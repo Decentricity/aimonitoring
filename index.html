@@ -3,58 +3,213 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI Observability Class Material</title>
+<title>Astronomy Shop Demo — Class Portal (backup mirror)</title>
 <style>
-  :root{--bg:#0f1420;--panel:#171d2c;--line:#2b3448;--text:#e8ecf5;--muted:#9aa6bf;--accent:#6ea8fe;--accent2:#7ee0c0}
+  :root{
+    --bg:#0f1420; --panel:#171d2c; --panel2:#1e2637; --line:#2b3448;
+    --text:#e8ecf5; --muted:#9aa6bf; --accent:#6ea8fe; --accent2:#7ee0c0; --warn:#ffb454;
+  }
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  body{margin:0;background:var(--bg);color:var(--text);
+       font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
   a{color:var(--accent)}
-  .wrap{max-width:900px;margin:0 auto;padding:40px 20px 70px}
-  h1{font-size:28px;margin:0 0 6px}
-  h2{font-size:18px;margin:30px 0 10px;color:var(--accent2)}
-  p.lead{color:var(--muted);margin:0 0 20px}
+  .wrap{max-width:1080px;margin:0 auto;padding:28px 20px 60px}
+  header{background:linear-gradient(135deg,#182036,#141a29);border:1px solid var(--line);
+         border-radius:14px;padding:22px 24px;margin-bottom:22px}
+  h1{margin:0 0 6px;font-size:26px;letter-spacing:.2px}
+  h2{font-size:19px;margin:30px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+  h3{font-size:15px;margin:18px 0 8px;color:var(--accent2)}
+  .sub{color:var(--muted);margin:0 0 10px}
+  .host{font-size:13px;color:var(--muted);margin:0}
+  .host code{background:var(--panel2);padding:2px 7px;border-radius:5px;color:var(--accent2)}
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
-  .card{display:block;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;color:var(--text);text-decoration:none}
-  .card:hover{border-color:var(--accent)}
-  .card b{color:var(--accent)}
-  .card span{display:block;color:var(--muted);font-size:13px;margin-top:4px}
-  ul{color:var(--muted)} li{margin:4px 0}
-  code{background:#121a28;border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:12.5px}
-  .note{border-left:3px solid var(--accent2);background:#12211f;color:#bfeee0;padding:10px 14px;border-radius:0 8px 8px 0;margin:16px 0;font-size:14px}
+  .card{display:block;text-decoration:none;color:var(--text);background:var(--panel);
+        border:1px solid var(--line);border-radius:12px;padding:14px 16px;transition:.15s}
+  a.card:hover{border-color:var(--accent);transform:translateY(-2px);background:var(--panel2)}
+  .card .name{font-weight:650;color:var(--accent);display:block;margin-bottom:3px}
+  .card .desc{display:block;color:var(--muted);font-size:13px}
+  .card .port{float:right;font-size:11px;color:var(--muted);border:1px solid var(--line);
+              border-radius:20px;padding:1px 8px}
+  table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--panel);
+        border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:var(--panel2);color:var(--accent2);font-weight:600}
+  tr:last-child td{border-bottom:none}
+  code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+  .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .flow{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .note{border-left:3px solid var(--warn);padding:8px 12px;background:#221d16;border-radius:0 8px 8px 0;
+        color:#ffd9a8;margin:12px 0;font-size:13.5px}
+  .offline{border:1px dashed var(--line);background:transparent}
+  .offline:hover{border-color:var(--line);transform:none;background:transparent;cursor:default}
+  ul{padding-left:20px} li{margin:4px 0}
+  details.tool{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+               padding:0;margin:10px 0;overflow:hidden}
+  details.tool summary{cursor:pointer;list-style:none;padding:12px 16px;font-weight:600;
+                        color:var(--accent);display:flex;justify-content:space-between;
+                        align-items:center;gap:10px}
+  details.tool summary::-webkit-details-marker{display:none}
+  details.tool summary::after{content:"+";color:var(--muted);font-size:16px;flex:0 0 auto}
+  details.tool[open] summary::after{content:"–"}
+  details.tool summary:hover{background:var(--panel2)}
+  details.tool .body{padding:0 16px 14px;border-top:1px solid var(--line)}
+  details.tool .body p{margin:8px 0;color:var(--text)}
+  details.tool .body p.tip{color:var(--accent2)}
+  details.tool .body code{background:var(--panel2);padding:1px 5px;border-radius:4px;color:#cfe3ff}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>AI Observability &mdash; class material</h1>
-  <p class="lead">Backup mirror of the OpenTelemetry Astronomy Shop class material. Hosted with GitHub Pages.</p>
 
-  <h2>Guided labs</h2>
-  <div class="grid">
-    <a class="card" href="lab/"><b>Lab exercises</b><span>PromQL from the CLI, AI APIs, files &amp; RAG, log analysis, alerting, root cause analysis</span></a>
+<header>
+  <h1>OpenTelemetry Astronomy Shop</h1>
+  <p class="sub">Class portal &mdash; static backup mirror of the live class portal.</p>
+  <p class="host">Backup copy served from GitHub Pages. The live demo stack runs on the trainer's machine during class.</p>
+</header>
+
+<div class="note">Buttons marked <b>&ldquo;class network only&rdquo;</b> need the live demo, which is only reachable on the trainer's network or your <code>localhost</code> if you installed the demo yourself. Ask the trainer for the current address.</div>
+
+<h2>Start here</h2>
+<div class="grid">
+  <a class="card" href="lab/"><span class="port">labs</span><span class="name">Guided labs</span><span class="desc">Step-by-step exercises: query PromQL from a terminal, call an AI model from Python, and more.</span></a>
+  <a class="card" href="day1/PromQL%20Details.pptx"><span class="port">slides</span><span class="name">Prometheus &amp; PromQL decks</span><span class="desc">Prometheus Overview and PromQL Details, uploaded unchanged.</span></a>
+  <a class="card" href="day1/LLM_Implementation.pptx"><span class="port">slides</span><span class="name">LLM Implementation</span><span class="desc">The OpenAI/RAG implementation walkthrough used for Exercise 4.</span></a>
+  <div class="card offline"><span class="port">class network only</span><span class="name">Astronomy Shop</span><span class="desc">Only reachable on the trainer's network or your localhost. Ask the trainer.</span></div>
+  <div class="card offline"><span class="port">class network only</span><span class="name">Grafana</span><span class="desc">Only reachable on the trainer's network or your localhost. Ask the trainer.</span></div>
+  <div class="card offline"><span class="port">class network only</span><span class="name">Prometheus</span><span class="desc">Only reachable on the trainer's network or your localhost. Ask the trainer.</span></div>
+  <div class="card offline"><span class="port">class network only</span><span class="name">Jaeger</span><span class="desc">Only reachable on the trainer's network or your localhost. Ask the trainer.</span></div>
+  <div class="card offline"><span class="port">class network only</span><span class="name">OpenSearch</span><span class="desc">Only reachable on the trainer's network or your localhost. Ask the trainer.</span></div>
+  <div class="card offline"><span class="port">class network only</span><span class="name">Feature flags</span><span class="desc">Only reachable on the trainer's network or your localhost. Ask the trainer.</span></div>
+  <div class="card offline"><span class="port">class network only</span><span class="name">Load generator</span><span class="desc">Only reachable on the trainer's network or your localhost. Ask the trainer.</span></div>
+  <div class="card offline"><span class="port">class network only</span><span class="name">Telemetry docs</span><span class="desc">Only reachable on the trainer's network or your localhost. Ask the trainer.</span></div>
+</div>
+
+<h2>What each tool is &mdash; expand before you click</h2>
+<p class="sub">Click a heading to read a short explanation of the tool, what it does in this demo, and what to look for once it is open.</p>
+
+<details class="tool">
+  <summary>Astronomy Shop &mdash; the demo application</summary>
+  <div class="body">
+    <p>The shop is a fake e-commerce site for telescopes and accessories. It is not one program: clicking &ldquo;add to cart&rdquo; or &ldquo;checkout&rdquo; sends requests through a chain of small services &mdash; cart, checkout, payment, shipping, currency, email &mdash; each running in its own container.</p>
+    <p>Every service is <b>instrumented</b>: it emits metrics, traces and logs as it works. That is the whole point of the demo &mdash; a realistic request flow you can observe end to end.</p>
+    <p class="tip">Live link (class network only): <code>http://&lt;trainer-address&gt;:8080/</code> &mdash; add an item and check out once, then find your own request in Jaeger and Grafana.</p>
   </div>
+</details>
 
-  <h2>Presentations (Day 1)</h2>
-  <ul>
-    <li><a href="day1/Day%201%20%C2%B7%20Hour%201%20%E2%80%94%20AI%20Observability%20Landscape.pptx">Hour 1 &mdash; AI Observability Landscape</a></li>
-    <li><a href="day1/Day%201%20%C2%B7%20Hour%201%20%E2%80%94%20AI%20Observability%20Landscape%20(v2).pptx">Hour 1 &mdash; AI Observability Landscape (v2)</a></li>
-    <li><a href="day1/Day%201%20%C2%B7%20Hour%202%20%E2%80%94%20Astronomy%20Shop%20Lab%20Setup%20and%20Telemetry.pptx">Hour 2 &mdash; Astronomy Shop Lab Setup and Telemetry</a></li>
-    <li><a href="day1/Day%201%20%C2%B7%20Hour%203%20%E2%80%94%20Natural%20Language%20Telemetry%20Querying.pptx">Hour 3 &mdash; Natural Language Telemetry Querying</a></li>
-    <li><a href="day1/Day%201%20%C2%B7%20Hour%204%20%E2%80%94%20LLM-Powered%20Log%20Analysis.pptx">Hour 4 &mdash; LLM-Powered Log Analysis</a></li>
-    <li><a href="day1/Day%201%20%C2%B7%20Hour%205%20%E2%80%94%20Intelligent%20Alerting%20and%20Signal%20Quality.pptx">Hour 5 &mdash; Intelligent Alerting and Signal Quality</a></li>
-    <li><a href="day1/Day%201%20%C2%B7%20Hour%206%20%E2%80%94%20Incident%20Enrichment%20with%20RAG%20and%20n8n.pptx">Hour 6 &mdash; Incident Enrichment with RAG and n8n</a></li>
-    <li><a href="day1/Day%201%20%C2%B7%20Hour%207%20%E2%80%94%20AI-Assisted%20Root%20Cause%20Analysis.pptx">Hour 7 &mdash; AI-Assisted Root Cause Analysis</a></li>
-    <li><a href="day1/LLM_Implementation.pptx">LLM Implementation</a></li>
-    <li><a href="day1/Prometheus%20Overview.pptx">Prometheus Overview</a></li>
-    <li><a href="day1/PromQL%20Details.pptx">PromQL Details</a></li>
-  </ul>
+<details class="tool">
+  <summary>Prometheus &mdash; the metrics database</summary>
+  <div class="body">
+    <p>Prometheus stores <b>numeric time series</b>: request counts, error counts, memory and CPU per container, and so on, each sample labelled with the service it came from. You ask it questions in <b>PromQL</b>, its query language.</p>
+    <p>Unlike classic Prometheus setups, this demo does <b>not scrape</b> the services. Each service pushes its metrics over OTLP to the collector, which forwards them to Prometheus. That is why the <i>Targets</i> page looks nearly empty &mdash; it is not broken.</p>
+    <p class="tip">Live link (class network only): <code>http://&lt;trainer-address&gt;:9090/</code>. Exercise 1 in the labs teaches PromQL from the command line.</p>
+  </div>
+</details>
 
-  <h2>What is in this repository</h2>
-  <ul>
-    <li><code>lab/</code> &mdash; the guided lab pages (mirror of the local landing site)</li>
-    <li><code>portal/</code> &mdash; the class portal page and its nginx config</li>
-    <li><code>day1/</code> &mdash; your Day 1 presentation files, uploaded unchanged</li>
-  </ul>
-  <div class="note">The OpenTelemetry Astronomy Shop demo installation itself is intentionally <b>not</b> included. Students install it (or use the class machine) separately.</div>
+<details class="tool">
+  <summary>Grafana &mdash; the visualization layer</summary>
+  <div class="body">
+    <p>Grafana does not store anything itself. It queries the three backends &mdash; Prometheus (metrics), Jaeger (traces) and OpenSearch (logs) &mdash; and draws dashboards on top of them. It is the only place in the stack where all three signals meet.</p>
+    <p>Use the pre-built dashboards for an overview, and <b>Explore</b> to run your own ad-hoc queries against any data source.</p>
+    <p class="tip">Live link (class network only): <code>http://&lt;trainer-address&gt;:8080/grafana/</code> (or <code>:3000</code>). Try Explore &rarr; OpenSearch and search <code>body:"Payment request failed"</code>.</p>
+  </div>
+</details>
+
+<details class="tool">
+  <summary>Jaeger &mdash; the trace viewer</summary>
+  <div class="body">
+    <p>A <b>trace</b> is the journey of one request through the system. Each hop a request makes &mdash; frontend &rarr; checkout &rarr; payment &mdash; is a <b>span</b> inside that trace, with timings and an error status. Jaeger stores traces and lets you search them.</p>
+    <p>Traces answer the question metrics cannot: <i>where</i> in the chain did time go, or where did the error actually happen?</p>
+    <p class="tip">Live link (class network only): <code>http://&lt;trainer-address&gt;:16686/jaeger/ui/</code>. Pick service <code>payment</code>, open a trace with a red <code>charge</code> span.</p>
+  </div>
+</details>
+
+<details class="tool">
+  <summary>OpenSearch &mdash; the log store</summary>
+  <div class="body">
+    <p>Every service writes log lines; the collector forwards them all into OpenSearch, a search engine for documents. Logs are stored per day in indices named <code>otel-logs-YYYY-MM-DD</code>, and each log keeps the service, severity, message, and often the trace ID that produced it.</p>
+    <p>Grafana queries this same data for its log panels &mdash; the URL here is the raw API behind them.</p>
+    <p class="tip">Live link (class network only): <code>http://&lt;trainer-address&gt;:9200/</code>. Grafana Explore is the friendlier window onto the same logs (Exercise 5 uses Python).</p>
+  </div>
+</details>
+
+<details class="tool">
+  <summary>OpenTelemetry Collector &mdash; the telemetry hub</summary>
+  <div class="body">
+    <p>The collector is the plumbing in the middle. Every service sends metrics, traces and logs to it over <b>OTLP</b> (ports 4317/4318). It batches, processes and fans them out: traces to Jaeger, metrics to Prometheus, logs to OpenSearch. It also scrapes container stats and the databases.</p>
+    <p>Without the collector you would have to configure every backend connection in every service. With it, services have exactly one place to send telemetry.</p>
+    <p class="tip">Not clickable &mdash; it has no UI. You will meet it in the labs as the thing behind <code>:4318</code>, and on the diagram below.</p>
+  </div>
+</details>
+
+<details class="tool">
+  <summary>Feature flags (flagd) &mdash; the failure switch</summary>
+  <div class="body">
+    <p><b>flagd</b> serves feature flags: named toggles the services read at runtime. This demo uses one flag, <code>paymentFailure</code>, to decide whether the payment service rejects charges.</p>
+    <p>This is how we manufacture incidents on demand: flip the flag, and every checkout fails &mdash; flip it back, and they succeed. Nothing is redeployed; the services re-read the flag.</p>
+    <p class="tip">Live link (class network only): <code>http://&lt;trainer-address&gt;:4000/</code>. Set <code>paymentFailure</code> to <code>off</code>, check out, then to <code>100%</code> and try again.</p>
+  </div>
+</details>
+
+<details class="tool">
+  <summary>Load generator (Locust) &mdash; the traffic source</summary>
+  <div class="body">
+    <p>A quiet demo produces no telemetry. The load generator continuously simulates shoppers: browsing, adding to carts, checking out &mdash; so metrics, traces and logs keep flowing whether or not a human is clicking.</p>
+    <p>It is a Locust instance, and you can watch or steer the traffic from its web UI.</p>
+    <p class="tip">Live link (class network only): <code>http://&lt;trainer-address&gt;:8089/</code>. If it stops, the dashboards go flat &mdash; that is expected.</p>
+  </div>
+</details>
+
+<details class="tool">
+  <summary>Telemetry docs &mdash; the reference shelf</summary>
+  <div class="body">
+    <p>This is the upstream OpenTelemetry demo documentation: what each service emits, which metrics and attributes exist, and how the demo is wired. Useful when you want to check whether a metric name you invented actually exists.</p>
+    <p class="tip">Live link (class network only): <code>http://&lt;trainer-address&gt;:8000/</code>. Search it before guessing metric names in PromQL.</p>
+  </div>
+</details>
+
+<h2>How the containers are mapped out</h2>
+<div class="box">
+  <p>All containers sit on one Docker network (<code>opentelemetry-demo</code>, 172.18.0.0/16) and find each other by DNS name, never by IP. Only <b>frontend-proxy</b> is exposed to the network.</p>
+  <table>
+    <tr><th>Layer</th><th>Containers</th><th>What flows through</th></tr>
+    <tr><td>Entry point</td><td><code>frontend-proxy</code> (Envoy, :8080)</td><td>All student traffic. Routes <code>/</code> to the shop, <code>/grafana/</code>, <code>/jaeger/</code>, <code>/feature</code>, <code>/loadgen/</code>, <code>/otlp-http/</code> to their containers.</td></tr>
+    <tr><td>Shop services</td><td><code>frontend</code>, <code>cart</code>, <code>checkout</code>, <code>payment</code>, <code>shipping</code>, <code>currency</code>, <code>quote</code>, <code>email</code>, <code>ad</code>, <code>recommendation</code>, <code>image-provider</code>, <code>product-catalog</code></td><td>Checkout calls cart, currency, product-catalog, shipping, payment and email. Cart stores in Valkey; product-catalog in Postgres; payment consults flagd.</td></tr>
+    <tr><td>Telemetry</td><td><code>otel-collector</code> (:4317/:4318)</td><td>Every service pushes metrics, traces and logs here over OTLP.</td></tr>
+    <tr><td>Backends</td><td><code>jaeger</code> (traces), <code>prometheus</code> (metrics), <code>opensearch</code> (logs)</td><td>The collector fans each signal out to its store.</td></tr>
+    <tr><td>Views</td><td><code>grafana</code>, <code>telemetry-docs</code>, <code>flagd-ui</code>, <code>load-generator</code>, <code>landing</code></td><td>UIs on top of the stores, plus this landing page.</td></tr>
+  </table>
+  <p class="sub" style="margin-top:10px">Prometheus shows no scrape targets by design: metrics arrive via OTLP push, not scraping. Traces live in Jaeger's memory and vanish on restart; logs and metrics persist.</p>
+</div>
+
+<h2>Guided labs</h2>
+<div class="grid">
+  <a class="card" href="lab/ex1-promql-cli.html"><span class="port">45 min</span><span class="name">Exercise 1 — PromQL from the CLI</span><span class="desc">Query Prometheus with curl, read the JSON, rates, range queries.</span></a>
+  <a class="card" href="lab/ex2-ai-api.html"><span class="port">30 min</span><span class="name">Exercise 2 — Ask an AI model</span><span class="desc">Python script for Groq, OpenAI, Claude, Codex CLI or local Ollama.</span></a>
+  <a class="card" href="lab/ex4-openai-rag.html"><span class="port">60 min</span><span class="name">Exercise 4 — Files &amp; RAG</span><span class="desc">Upload the demo datasets; zero-shot vs file context vs vector RAG.</span></a>
+  <a class="card" href="lab/ex5-log-analysis.html"><span class="port">90 min</span><span class="name">Exercise 5 — Log analysis</span><span class="desc">Fetch payment logs with Python, group them, build an AI handover.</span></a>
+  <a class="card" href="lab/ex6-alerting.html"><span class="port">60 min</span><span class="name">Exercise 6 — Alerting</span><span class="desc">Design an alert, replay its state machine, triage three alerts.</span></a>
+  <a class="card" href="lab/ex7-rca.html"><span class="port">90 min</span><span class="name">Exercise 7 — Root cause analysis</span><span class="desc">Inject a failure, collect evidence, decide with an AI contract.</span></a>
+</div>
+
+<h2>Presentations (Day 1)</h2>
+<div class="grid">
+  <a class="card" href="day1/Day%201%20%C2%B7%20Hour%201%20%E2%80%94%20AI%20Observability%20Landscape.pptx"><span class="name">Hour 1 — AI Observability Landscape</span></a>
+  <a class="card" href="day1/Day%201%20%C2%B7%20Hour%201%20%E2%80%94%20AI%20Observability%20Landscape%20(v2).pptx"><span class="name">Hour 1 — AI Observability Landscape (v2)</span></a>
+  <a class="card" href="day1/Day%201%20%C2%B7%20Hour%202%20%E2%80%94%20Astronomy%20Shop%20Lab%20Setup%20and%20Telemetry.pptx"><span class="name">Hour 2 — Astronomy Shop Lab Setup and Telemetry</span></a>
+  <a class="card" href="day1/Day%201%20%C2%B7%20Hour%203%20%E2%80%94%20Natural%20Language%20Telemetry%20Querying.pptx"><span class="name">Hour 3 — Natural Language Telemetry Querying</span></a>
+  <a class="card" href="day1/Day%201%20%C2%B7%20Hour%204%20%E2%80%94%20LLM-Powered%20Log%20Analysis.pptx"><span class="name">Hour 4 — LLM-Powered Log Analysis</span></a>
+  <a class="card" href="day1/Day%201%20%C2%B7%20Hour%205%20%E2%80%94%20Intelligent%20Alerting%20and%20Signal%20Quality.pptx"><span class="name">Hour 5 — Intelligent Alerting and Signal Quality</span></a>
+  <a class="card" href="day1/Day%201%20%C2%B7%20Hour%206%20%E2%80%94%20Incident%20Enrichment%20with%20RAG%20and%20n8n.pptx"><span class="name">Hour 6 — Incident Enrichment with RAG and n8n</span></a>
+  <a class="card" href="day1/Day%201%20%C2%B7%20Hour%207%20%E2%80%94%20AI-Assisted%20Root%20Cause%20Analysis.pptx"><span class="name">Hour 7 — AI-Assisted Root Cause Analysis</span></a>
+  <a class="card" href="day1/Prometheus%20Overview.pptx"><span class="name">Prometheus Overview</span></a>
+  <a class="card" href="day1/PromQL%20Details.pptx"><span class="name">PromQL Details</span></a>
+  <a class="card" href="day1/LLM_Implementation.pptx"><span class="name">LLM Implementation</span></a>
+</div>
+
+<footer style="margin-top:36px">
+  <p class="sub">Backup mirror of the live class portal &mdash; served by GitHub Pages. The OpenTelemetry Astronomy Shop demo installation itself is not part of this backup; it runs on the trainer's machine (or your own, if you installed it).</p>
+</footer>
+
 </div>
 </body>
 </html>
