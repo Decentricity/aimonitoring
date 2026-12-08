@@ -1,0 +1,61 @@
+QUERY CODEBOOK
+All timestamps in the fixtures are UTC. Interval: start inclusive, end exclusive.
+Fixture fields: timestamp, service, severity, message, trace_id, phase, latency_ms.
+The normalized index examples below require importing the supplied fixture as training-logs.
+They are not claims about the native Astronomy Shop OpenSearch schema.
+
+1. DuckDB: executable through python advanced.py sql
+SELECT service, count(*) AS errors
+FROM read_csv_auto('data/logs.csv')
+WHERE severity = 'ERROR'
+  AND timestamp >= TIMESTAMPTZ '2026-01-15 09:10:00+00'
+  AND timestamp < TIMESTAMPTZ '2026-01-15 09:20:00+00'
+GROUP BY service ORDER BY service;
+Expected: payment 40, recommendation 1.
+
+2. PromQL: source-inspected Astronomy Shop spanmetrics names
+Inspect raw series first:
+traces_span_metrics_calls_total{service_name="checkout"}
+Inspect span_name and span_kind values. Add an exact operation and SERVER kind selector
+if you want one server operation rather than all checkout spans.
+Error fraction for the selected checkout span population:
+sum(rate(traces_span_metrics_calls_total{service_name="checkout",status_code="STATUS_CODE_ERROR"}[5m]))
+/
+sum(rate(traces_span_metrics_calls_total{service_name="checkout"}[5m]))
+Do not label this as unique-customer impact or assume every span is one checkout.
+An absent error series may produce no result. Inspect actual series and apply a deliberate
+zero-fill policy only when instrumentation health establishes the intended meaning.
+p95 duration, milliseconds, across selected checkout spans:
+histogram_quantile(0.95, sum by (le) (rate(traces_span_metrics_duration_milliseconds_bucket{service_name="checkout"}[5m])))
+For seconds, divide the final quantile by 1000. Do not divide bucket counts by 1000.
+For an individual operation, use the same exact span_name filter in every expression.
+Live metric values will differ from synthetic fixture values.
+
+3. LogQL: normalized fixture stream imported by backend_import.py
+{service="payment"} | json | severity="ERROR"
+Set Explore's absolute UTC time range to 2026-01-15 09:10:00 through 09:19:59.999.
+The API query_range start and end are separate request parameters. Review inclusivity.
+For a rolling count at an appropriate evaluation time:
+sum(count_over_time({service="payment"} | json | severity="ERROR" [10m]))
+Boundary behavior differs from a half-open SQL interval. Prefer inspecting returned rows
+and filtering exact timestamps when proving parity with the fixture count.
+Default Loki rejects sufficiently old samples. The supplied optional config expands the
+old-sample allowance for this historical synthetic exercise. Do not copy that choice to production.
+
+4. OpenSearch PPL: normalized training-logs index
+source=training-logs
+| where service = 'payment' and severity = 'ERROR'
+| where timestamp >= '2026-01-15T09:10:00Z' and timestamp < '2026-01-15T09:20:00Z'
+| stats count() as errors
+Expected: 40. Use the PPL API POST /_plugins/_ppl with JSON {"query":"..."}.
+For native Astronomy Shop logs, first inspect one document and replace index and field
+names with its observed schema. Do not guess nested resource attribute paths.
+
+5. Elasticsearch ES|QL: normalized training-logs index
+FROM training-logs
+| WHERE service == "payment" AND severity == "ERROR"
+| WHERE timestamp >= TO_DATETIME("2026-01-15T09:10:00Z") AND timestamp < TO_DATETIME("2026-01-15T09:20:00Z")
+| STATS errors = COUNT(*)
+Expected: 40. Use POST /_query with JSON {"query":"..."}.
+Elastic's public demo is an alternative syntax exercise with its own schema and data.
+Its counts are not comparable to this fixture until the same data is imported.

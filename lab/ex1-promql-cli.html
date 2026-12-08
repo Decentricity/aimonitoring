@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exercise 1 — Query Prometheus from the command line</title>
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<div class="topbar">
+  <a href="index.html">← Lab home</a>
+  <nav>
+    <a href="ex1-promql-cli.html" class="active">Exercise 1 · PromQL</a>
+    <a href="ex2-ai-api.html">Exercise 2 · AI API</a>
+    <a href="ex4-openai-rag.html">Exercise 4 · Files &amp; RAG</a>
+    <a href="ex5-log-analysis.html">Exercise 5 · Logs</a>
+    <a href="ex6-alerting.html">Exercise 6 · Alerting</a>
+    <a href="ex7-rca.html">Exercise 7 · RCA</a>
+  </nav>
+</div>
+
+<main class="wrap">
+<header class="hero">
+  <p class="eyebrow">Exercise 1 &middot; 15&ndash;20 minutes &middot; beginner</p>
+  <h1>Query Prometheus from the command line</h1>
+  <p class="lead">Prometheus stores metrics and exposes an HTTP API. In this exercise you will send PromQL queries with <code class="inline">curl</code> (or <code class="inline">wget</code>), read the JSON that comes back, and learn the query patterns used throughout the course.</p>
+</header>
+
+<section class="step">
+  <h2><span class="num">1</span> Point your terminal at the demo</h2>
+  <p>The demo can run on your own computer or on the class machine. Set <code class="inline">DEMO_HOST</code> once, then every command below works unchanged.</p>
+
+  <div class="os">
+    <div class="card">
+      <h4>Linux &amp; macOS</h4>
+      <div class="code" data-lang="bash"><pre><code># Demo on this machine
+export DEMO_HOST=localhost
+
+# Demo on the class machine (use the address on the portal)
+# export DEMO_HOST=192.168.1.30</code></pre></div>
+    </div>
+    <div class="card">
+      <h4>Windows &middot; PowerShell</h4>
+      <div class="code" data-lang="powershell"><pre><code># Demo on this machine
+$env:DEMO_HOST = "localhost"
+
+# Demo on the class machine (use the address on the portal)
+# $env:DEMO_HOST = "192.168.1.30"</code></pre></div>
+    </div>
+  </div>
+  <p class="tip">In PowerShell, always call <code class="inline">curl.exe</code>. Plain <code class="inline">curl</code> is an alias for a different command and behaves differently.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">2</span> Check that Prometheus is reachable</h2>
+  <p>Prometheus serves its API and web UI on port <code class="inline">9090</code>. The readiness endpoint tells you whether it is up.</p>
+
+  <div class="os">
+    <div class="card">
+      <h4>Linux &amp; macOS</h4>
+      <div class="code" data-lang="bash"><pre><code>curl -s "http://$DEMO_HOST:9090/-/ready"</code></pre></div>
+    </div>
+    <div class="card">
+      <h4>Windows &middot; PowerShell</h4>
+      <div class="code" data-lang="powershell"><pre><code>curl.exe -s "http://$env:DEMO_HOST:9090/-/ready"</code></pre></div>
+    </div>
+  </div>
+
+  <div class="expected"><pre><code>Prometheus Server is Ready.</code></pre></div>
+  <p>If you see <code class="inline">Connection refused</code>, the demo is not running on that host, or you are using the wrong address. Check the <a href="/">class portal</a> for the current address, or start the demo locally with <code class="inline">astronomy-demo start</code>.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">3</span> Run your first PromQL query</h2>
+  <p>The instant-query endpoint is <code class="inline">/api/v1/query</code>. The query itself goes in the <code class="inline">query</code> parameter. <code class="inline">-G</code> tells curl to send the data as a URL query string, and <code class="inline">--data-urlencode</code> safely encodes spaces, quotes, and brackets.</p>
+
+  <div class="os">
+    <div class="card">
+      <h4>Linux &amp; macOS</h4>
+      <div class="code" data-lang="bash"><pre><code>curl -s -G "http://$DEMO_HOST:9090/api/v1/query" \
+  --data-urlencode 'query=up'</code></pre></div>
+    </div>
+    <div class="card">
+      <h4>Windows &middot; PowerShell</h4>
+      <div class="code" data-lang="powershell"><pre><code>curl.exe -s -G "http://$env:DEMO_HOST:9090/api/v1/query" --data-urlencode "query=up"</code></pre></div>
+    </div>
+  </div>
+
+  <div class="expected"><pre><code>{"status":"success","data":{"resultType":"vector","result":[
+  {"metric":{"__name__":"up","instance":"ad:9465","job":"ad","service_name":"ad", "...":"..."},
+   "value":[1796693498.012,"1"]}
+]}}</code></pre></div>
+
+  <p>Read the response in three parts:</p>
+  <ul>
+    <li><b><code class="inline">status</code></b> &mdash; <code class="inline">success</code> means Prometheus understood the query.</li>
+    <li><b><code class="inline">resultType</code></b> &mdash; <code class="inline">vector</code> means a list of time series at one instant. A range query returns <code class="inline">matrix</code> instead.</li>
+    <li><b><code class="inline">result</code></b> &mdash; one entry per matching series. Each entry has <code class="inline">metric</code> (the labels) and <code class="inline">value</code> (a timestamp and the sampled value).</li>
+  </ul>
+  <p>The metric <code class="inline">up</code> equals <code class="inline">1</code> when a scrape target is healthy and <code class="inline">0</code> when it is not. Here it reports the ad service's Prometheus endpoint.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">4</span> Make the JSON readable</h2>
+  <p>Raw JSON is hard to read. You can pretty-print it with tools you already have.</p>
+
+  <div class="os">
+    <div class="card">
+      <h4>Linux &amp; macOS</h4>
+      <div class="code" data-lang="bash"><pre><code>curl -s -G "http://$DEMO_HOST:9090/api/v1/query" \
+  --data-urlencode 'query=up' | python3 -m json.tool</code></pre></div>
+      <p style="font-size:12.5px;color:var(--muted)">Requires Python 3. If it is not installed, skip this step and read the compact JSON.</p>
+    </div>
+    <div class="card">
+      <h4>Windows &middot; PowerShell</h4>
+      <div class="code" data-lang="powershell"><pre><code>curl.exe -s -G "http://$env:DEMO_HOST:9090/api/v1/query" --data-urlencode "query=up" |
+  ConvertFrom-Json | ConvertTo-Json -Depth 10</code></pre></div>
+    </div>
+  </div>
+  <p><code class="inline">jq</code> is another popular option on Linux and macOS: <code class="inline">| jq '.'</code>.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">5</span> Filter with labels</h2>
+  <p>Every series carries labels that describe it. Curly braces filter on those labels. This query selects only the HTTP request counters produced by the cart service:</p>
+
+  <div class="code" data-lang="promql"><pre><code>http_server_request_duration_seconds_count{service_name="cart"}</code></pre></div>
+
+  <div class="os">
+    <div class="card">
+      <h4>Linux &amp; macOS</h4>
+      <div class="code" data-lang="bash"><pre><code>curl -s -G "http://$DEMO_HOST:9090/api/v1/query" \
+  --data-urlencode 'query=http_server_request_duration_seconds_count{service_name="cart"}'</code></pre></div>
+    </div>
+    <div class="card">
+      <h4>Windows &middot; PowerShell</h4>
+      <div class="code" data-lang="powershell"><pre><code>curl.exe -s -G "http://$env:DEMO_HOST:9090/api/v1/query" --data-urlencode 'query=http_server_request_duration_seconds_count{service_name="cart"}'</code></pre></div>
+    </div>
+  </div>
+
+  <p>The response now contains only series whose <code class="inline">service_name</code> label is <code class="inline">cart</code>. Look at the <code class="inline">http_route</code> and <code class="inline">http_response_status_code</code> labels in the result to see which operations were counted.</p>
+  <p>Other useful matchers:</p>
+  <ul>
+    <li><code class="inline">{service_name!="cart"}</code> &mdash; everything except cart.</li>
+    <li><code class="inline">{http_response_status_code=~"5.."}</code> &mdash; status codes 500&ndash;599 (regular expression).</li>
+    <li><code class="inline">{service_name="cart", http_route="/oteldemo.CartService/GetCart"}</code> &mdash; both conditions must match.</li>
+  </ul>
+</section>
+
+<section class="step">
+  <h2><span class="num">6</span> Turn counters into rates</h2>
+  <p>Most request metrics are counters: they only go up. A counter of <code class="inline">8523</code> does not tell you how busy the service is <em>now</em>. <code class="inline">rate()</code> calculates the per-second increase over a time window.</p>
+
+  <div class="code" data-lang="promql"><pre><code>rate(http_server_request_duration_seconds_count[5m])</code></pre></div>
+
+  <div class="os">
+    <div class="card">
+      <h4>Linux &amp; macOS</h4>
+      <div class="code" data-lang="bash"><pre><code>curl -s -G "http://$DEMO_HOST:9090/api/v1/query" \
+  --data-urlencode 'query=rate(http_server_request_duration_seconds_count[5m])'</code></pre></div>
+    </div>
+    <div class="card">
+      <h4>Windows &middot; PowerShell</h4>
+      <div class="code" data-lang="powershell"><pre><code>curl.exe -s -G "http://$env:DEMO_HOST:9090/api/v1/query" --data-urlencode "query=rate(http_server_request_duration_seconds_count[5m])"</code></pre></div>
+    </div>
+  </div>
+
+  <p>The value is now requests <b>per second</b>, averaged over the last five minutes. Compare it with the raw counter from step 5.</p>
+
+  <h3>Group series together</h3>
+  <p>A service usually has several routes, so the raw rate query returns several series. <code class="inline">sum by</code> adds them into one series per service:</p>
+
+  <div class="code" data-lang="promql"><pre><code>sum by (service_name) (
+  rate(http_server_request_duration_seconds_count[5m])
+)</code></pre></div>
+
+  <div class="os">
+    <div class="card">
+      <h4>Linux &amp; macOS</h4>
+      <div class="code" data-lang="bash"><pre><code>curl -s -G "http://$DEMO_HOST:9090/api/v1/query" \
+  --data-urlencode 'query=sum by (service_name) (rate(http_server_request_duration_seconds_count[5m]))'</code></pre></div>
+    </div>
+    <div class="card">
+      <h4>Windows &middot; PowerShell</h4>
+      <div class="code" data-lang="powershell"><pre><code>curl.exe -s -G "http://$env:DEMO_HOST:9090/api/v1/query" --data-urlencode "query=sum by (service_name) (rate(http_server_request_duration_seconds_count[5m]))"</code></pre></div>
+    </div>
+  </div>
+
+  <p>Each result now has a <code class="inline">service_name</code> label and a single value: that service's total request rate.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">7</span> Query a time range</h2>
+  <p>An instant query gives one value per series. A range query returns a series of values between two timestamps, which is what graphs are made of. The endpoint is <code class="inline">/api/v1/query_range</code> and it needs <code class="inline">start</code>, <code class="inline">end</code>, and <code class="inline">step</code>.</p>
+
+  <div class="os">
+    <div class="card">
+      <h4>Linux</h4>
+      <div class="code" data-lang="bash"><pre><code>START=$(date -d '-15 min' +%s)
+END=$(date +%s)
+
+curl -s -G "http://$DEMO_HOST:9090/api/v1/query_range" \
+  --data-urlencode 'query=up' \
+  --data-urlencode "start=$START" \
+  --data-urlencode "end=$END" \
+  --data-urlencode 'step=60'</code></pre></div>
+    </div>
+    <div class="card">
+      <h4>macOS</h4>
+      <div class="code" data-lang="bash"><pre><code>START=$(date -v-15M +%s)
+END=$(date +%s)
+
+curl -s -G "http://$DEMO_HOST:9090/api/v1/query_range" \
+  --data-urlencode 'query=up' \
+  --data-urlencode "start=$START" \
+  --data-urlencode "end=$END" \
+  --data-urlencode 'step=60'</code></pre></div>
+    </div>
+    <div class="card">
+      <h4>Windows &middot; PowerShell</h4>
+      <div class="code" data-lang="powershell"><pre><code>$start = [DateTimeOffset]::Now.AddMinutes(-15).ToUnixTimeSeconds()
+$end   = [DateTimeOffset]::Now.ToUnixTimeSeconds()
+
+curl.exe -s -G "http://$env:DEMO_HOST:9090/api/v1/query_range" --data-urlencode "query=up" --data-urlencode "start=$start" --data-urlencode "end=$end" --data-urlencode "step=60"</code></pre></div>
+    </div>
+  </div>
+
+  <div class="expected"><pre><code>{"status":"success","data":{"resultType":"matrix","result":[
+  {"metric":{"__name__":"up","job":"ad","service_name":"ad"},
+   "values":[[1796692598,"1"],[1796692658,"1"],[1796692718,"1"]]}
+]}}</code></pre></div>
+
+  <p><code class="inline">step=60</code> asks for one sample per minute. Change it to <code class="inline">15s</code> for a finer graph, or <code class="inline">5m</code> for a smoother one. The timestamps are Unix seconds; <code class="inline">date +%s</code> and <code class="inline">DateTimeOffset</code> produce them.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">8</span> Use wget instead (optional)</h2>
+  <p>If curl is not available, <code class="inline">wget</code> can call the same API. Keep the query simple, because you have to encode it yourself.</p>
+
+  <div class="code" data-lang="bash"><pre><code>wget -qO- "http://$DEMO_HOST:9090/api/v1/query?query=up"</code></pre></div>
+  <p><code class="inline">-q</code> suppresses progress output and <code class="inline">-O-</code> prints the response to the terminal.</p>
+</section>
+
+<section class="step">
+  <h2>Challenges</h2>
+  <p>Try these with the patterns above. Open a solution only after you have attempted it.</p>
+
+  <h3>1. Which service handles the most requests per second?</h3>
+  <details>
+    <summary>Show solution</summary>
+    <p>Group the rate by <code class="inline">service_name</code> and sort the output by eye (or add <code class="inline">| python3 -m json.tool</code>).</p>
+    <div class="code" data-lang="promql"><pre><code>sum by (service_name) (rate(http_server_request_duration_seconds_count[5m]))</code></pre></div>
+  </details>
+
+  <h3>2. How much memory is the OpenTelemetry Collector using?</h3>
+  <details>
+    <summary>Show solution</summary>
+    <div class="code" data-lang="promql"><pre><code>container_memory_usage_total_bytes{container_name="otel-collector"}</code></pre></div>
+    <p>The value is in bytes. Divide by <code class="inline">1024*1024</code> to get megabytes.</p>
+  </details>
+
+  <h3>3. Find HTTP responses that were not successful</h3>
+  <details>
+    <summary>Show solution</summary>
+    <div class="code" data-lang="promql"><pre><code>http_server_request_duration_seconds_count{http_response_status_code!="200"}</code></pre></div>
+    <p>Try <code class="inline">=~"5.."</code> to focus on server errors, or inspect the label values with <code class="inline">/api/v1/label/http_response_status_code/values</code>.</p>
+  </details>
+</section>
+
+<section class="step">
+  <h2>Troubleshooting</h2>
+  <table>
+    <tr><th>Symptom</th><th>What to check</th></tr>
+    <tr><td><code class="inline">curl: (7) Failed to connect</code> or <code class="inline">Connection refused</code></td><td>Wrong <code class="inline">DEMO_HOST</code> or port, or the demo is not running. Confirm the address on the class portal and that port <code class="inline">9090</code> is the Prometheus port.</td></tr>
+    <tr><td><code class="inline">"status":"error"</code> with a parse message</td><td>The PromQL expression is malformed. Check quotes, brackets, and parentheses. Copy the query exactly from the exercise.</td></tr>
+    <tr><td><code class="inline">"result":[]</code></td><td>No series matched. The demo may still be warming up, or the metric name is different. List available metrics with <code class="inline">/api/v1/label/__name__/values</code>.</td></tr>
+    <tr><td>PowerShell prints an error about <code class="inline">curl</code></td><td>Use <code class="inline">curl.exe</code>, not the PowerShell alias <code class="inline">curl</code>.</td></tr>
+    <tr><td><code class="inline">DEMO_HOST: command not found</code></td><td>The variable was not set in this terminal. Repeat step 1. Variables do not persist after the window is closed.</td></tr>
+  </table>
+</section>
+
+<div class="next">
+  <a href="index.html"><small>Back to</small><b>Lab home</b></a>
+  <a href="ex2-ai-api.html"><small>Continue with</small><b>Exercise 2 — Ask an AI model →</b></a>
+</div>
+</main>
+
+<script src="lab.js"></script>
+</body>
+</html>

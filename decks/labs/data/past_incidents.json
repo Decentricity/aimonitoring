@@ -1,0 +1,14 @@
+[
+  {
+    "id": "P1",
+    "service": "payment",
+    "summary": "Training flag caused failed charges",
+    "evidence": "Prior synthetic exercise, not proof of the current cause"
+  },
+  {
+    "id": "P2",
+    "service": "recommendation",
+    "summary": "Cache restart restored recommendations",
+    "evidence": "Different service and failure mode"
+  }
+]

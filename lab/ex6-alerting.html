@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exercise 6 — Design an alert and judge its signal quality</title>
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<div class="topbar">
+  <a href="index.html">← Lab home</a>
+  <nav>
+    <a href="ex1-promql-cli.html">Exercise 1 · PromQL</a>
+    <a href="ex2-ai-api.html">Exercise 2 · AI API</a>
+    <a href="ex4-openai-rag.html">Exercise 4 · Files &amp; RAG</a>
+    <a href="ex5-log-analysis.html">Exercise 5 · Logs</a>
+    <a href="ex6-alerting.html" class="active">Exercise 6 · Alerting</a>
+    <a href="ex7-rca.html">Exercise 7 · RCA</a>
+  </nav>
+</div>
+
+<main class="wrap">
+<header class="hero">
+  <p class="eyebrow">Exercise 6 &middot; 45&ndash;60 minutes &middot; intermediate</p>
+  <h1>Design an alert and judge its signal quality</h1>
+  <p class="lead">An alert is only useful if the on-call engineer knows what to do when it fires. You will define a customer-facing indicator from real demo metrics, apply a threshold with sustained-breach and missing-data rules, then triage three alerts that arrive together and decide what to merge, what to keep separate, and who owns the incident.</p>
+</header>
+
+<section class="step">
+  <h2><span class="num">1</span> What you need</h2>
+  <ul>
+    <li>The Astronomy Shop demo running locally or on the network (Prometheus on port <code class="inline">9090</code>).</li>
+    <li>Python 3.9+ (Exercise 2). No extra packages.</li>
+    <li>The two data files below, saved next to your scripts.</li>
+  </ul>
+</section>
+
+<section class="step">
+  <h2><span class="num">2</span> Start from the question the on-call asks</h2>
+  <p>Before writing an expression, answer: <b>what must the on-call engineer do?</b> For a checkout outage the action is "find out why customers cannot buy, and fix or escalate". That action decides the indicator:</p>
+  <table>
+    <tr><th>Part</th><th>Choice for this lab</th></tr>
+    <tr><td>Indicator</td><td>Failed checkout attempts divided by total checkout attempts</td></tr>
+    <tr><td>Denominator</td><td>All <code class="inline">PlaceOrder</code> gRPC calls on checkout</td></tr>
+    <tr><td>Minimum volume</td><td>At least 0.05 calls/s, otherwise report "no data" instead of a ratio</td></tr>
+    <tr><td>Condition</td><td>Ratio &ge; 0.2 for at least 5 minutes</td></tr>
+    <tr><td>Missing data</td><td>Keep the last state, do not page, do not auto-resolve</td></tr>
+  </table>
+  <p>Verify the two ingredients in Prometheus first (from Exercise 1):</p>
+  <div class="code" data-lang="promql"><pre><code>sum(rate(rpc_server_duration_milliseconds_count{rpc_service="oteldemo.CheckoutService", rpc_method="PlaceOrder", rpc_grpc_status_code!="0"}[5m]))
+/
+sum(rate(rpc_server_duration_milliseconds_count{rpc_service="oteldemo.CheckoutService", rpc_method="PlaceOrder"}[5m]))</code></pre></div>
+  <p>With <code class="inline">paymentFailure</code> at <code class="inline">100%</code> this is <code class="inline">1</code>. Set it to <code class="inline">off</code> in the flag UI (<code class="inline">http://HOST:4000/</code>) and check a few successful orders to see it fall.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">3</span> Script A &mdash; evaluate the rule over time</h2>
+  <p>A single instant value cannot tell you whether a breach was sustained, how often the alert flapped, or what happened during scrape gaps. This script replays the last 30 minutes and applies the state machine <b>OK &rarr; PENDING &rarr; FIRING &rarr; OK</b>:</p>
+
+  <div class="code" data-lang="python"><pre><code>#!/usr/bin/env python3
+"""Lab 6a - evaluate an alert rule over the last 30 minutes.
+
+CHANGE PROMETHEUS_URL TO MATCH YOUR TRAINING ENVIRONMENT:
+  - demo on this machine:      http://localhost:9090
+  - demo on the class machine: http://CLASS_MACHINE_IP:9090
+  - custom docker port:        whatever host port maps to 9090
+
+The rule:
+  failed checkout calls / all checkout calls >= THRESHOLD
+  for at least FOR_MINUTES, but only if traffic >= MIN_RATE.
+  Missing data keeps the previous state and is counted, not paged.
+"""
+import json
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+
+PROMETHEUS_URL = "http://localhost:9090"  # CHANGE ME
+THRESHOLD = 0.2
+FOR_MINUTES = 5
+MIN_RATE = 0.05
+WINDOW_MINUTES = 30
+STEP_SECONDS = 30
+
+FAILED = 'sum(rate(rpc_server_duration_milliseconds_count{rpc_service="oteldemo.CheckoutService", rpc_method="PlaceOrder", rpc_grpc_status_code!="0"}[5m]))'
+TOTAL = 'sum(rate(rpc_server_duration_milliseconds_count{rpc_service="oteldemo.CheckoutService", rpc_method="PlaceOrder"}[5m]))'
+
+
+def query_range(expression, start, end):
+    params = {"query": expression, "start": start, "end": end, "step": STEP_SECONDS}
+    url = PROMETHEUS_URL.rstrip("/") + "/api/v1/query_range?" + urllib.parse.urlencode(params)
+    with urllib.request.urlopen(url, timeout=20) as response:
+        payload = json.load(response)
+    if payload.get("status") != "success":
+        raise RuntimeError(payload)
+    result = payload["data"]["result"]
+    if not result:
+        return {}
+    return {float(t): float(v) for t, v in result[0]["values"]}
+
+
+def main():
+    end = int(datetime.now(timezone.utc).timestamp())
+    start = end - WINDOW_MINUTES * 60
+    failed = query_range(FAILED, start, end)
+    total = query_range(TOTAL, start, end)
+
+    state = "OK"
+    breach_since = None
+    last_change = None
+    transitions = []
+    counts = {"OK": 0, "PENDING": 0, "FIRING": 0, "NO DATA": 0}
+
+    for timestamp in sorted(total):
+        moment = datetime.fromtimestamp(timestamp, timezone.utc).strftime("%H:%M:%S")
+        rate = total.get(timestamp, 0)
+        ratio = (failed.get(timestamp, 0) / rate) if rate else None
+
+        if ratio is None or rate < MIN_RATE:
+            counts["NO DATA"] += 1
+            continue  # keep the last state, do not resolve, do not page
+
+        if ratio >= THRESHOLD:
+            breach_since = breach_since or timestamp
+            new_state = "FIRING" if timestamp - breach_since >= FOR_MINUTES * 60 else "PENDING"
+        else:
+            breach_since = None
+            new_state = "OK"
+
+        counts[new_state] += 1
+        if new_state != state:
+            transitions.append((moment, state, new_state, round(ratio, 3)))
+            state = new_state
+
+    alert = {
+        "alertname": "CheckoutErrorRateHigh",
+        "service": "checkout",
+        "severity": "page",
+    }
+    print("Alert instance (identity for deduplication):", json.dumps(alert))
+    print("Threshold:", THRESHOLD, " For:", FOR_MINUTES, "min  Min rate:", MIN_RATE, "/s")
+    print()
+    print("State transitions:")
+    for moment, old, new, ratio in transitions:
+        print("  {} {} -> {} (ratio {})".format(moment, old, new, ratio))
+    if not transitions:
+        print("  none (state stayed", state + ")")
+    print()
+    evaluated = sum(counts.values())
+    print("Evaluated", evaluated, "steps:", counts)
+    if evaluated:
+        print("Firing share: {:.0%}   No-data share: {:.0%}".format(
+            counts["FIRING"] / evaluated, counts["NO DATA"] / evaluated))
+    print("Transitions:", len(transitions), "(many transitions = flapping)")
+
+    if state == "FIRING":
+        print("\nVERDICT: FIRING - page the owner of", alert["service"])
+    elif state == "PENDING":
+        print("\nVERDICT: PENDING - breach not sustained yet, do not page")
+    else:
+        print("\nVERDICT: OK")
+
+
+if __name__ == "__main__":
+    main()
+</code></pre></div>
+
+  <div class="code" data-lang="bash"><pre><code>mkdir -p ~/alert-lab
+cd ~/alert-lab
+python3 check_alert.py</code></pre></div>
+
+  <div class="expected"><pre><code>Alert instance (identity for deduplication): {"alertname": "CheckoutErrorRateHigh", "service": "checkout", "severity": "page"}
+Threshold: 0.2  For: 5 min  Min rate: 0.05 /s
+
+State transitions:
+  02:54:30 OK -> PENDING (ratio 1.0)
+  02:59:30 PENDING -> FIRING (ratio 1.0)
+
+Evaluated 60 steps: {'OK': 0, 'PENDING': 10, 'FIRING': 50, 'NO DATA': 0}
+Firing share: 83%   No-data share: 0%
+Transitions: 2 (many transitions = flapping)
+
+VERDICT: FIRING - page the owner of checkout</code></pre></div>
+
+  <p>Experiments:</p>
+  <ul>
+    <li>Turn the payment failure flag off, place a few successful orders, and rerun: the alert should resolve. How long does the 5-minute window keep it firing?</li>
+    <li>Set <code class="inline">THRESHOLD = 0.01</code>: does the alert flap? Why?</li>
+    <li>Stop the demo briefly: the no-data share rises. Is paging on missing data right for this alert? Argue both sides.</li>
+  </ul>
+</section>
+
+<section class="step">
+  <h2><span class="num">4</span> The same rule in Grafana</h2>
+  <p>Grafana can evaluate the rule for real. In <code class="inline">http://HOST:8080/grafana/</code>:</p>
+  <ol>
+    <li>Go to <b>Alerting &rarr; Alert rules &rarr; New alert rule</b>.</li>
+    <li>Query A: the Prometheus data source with the ratio expression you verified above.</li>
+    <li>Set the reduce step (last value), the threshold condition (<code class="inline">is above 0.2</code>), and <b>Pending period</b> 5m. Evaluation interval 1m.</li>
+    <li>Add a summary annotation that names the symptom and the first check: "Checkout failures above 20%. First check payment service errors in Jaeger."</li>
+    <li>Save, set the flag to 100%, and watch the rule go <b>Normal &rarr; Pending &rarr; Firing</b> in <b>Alerting &rarr; Alert rules</b>.</li>
+  </ol>
+  <p class="tip">Choose "No data" handling explicitly in the rule settings. The default is usually "No data", which can page on a scrape gap unless you configure it.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">5</span> Script B &mdash; triage three alerts</h2>
+  <p>During one incident three alerts arrive. They may be one incident, two, or three. Copy these two data files into your lab folder:</p>
+  <ul>
+    <li><a href="data/alerts.json">alerts.json</a> &mdash; checkout errors, payment errors and an ad memory warning, with timestamps, queries and one trace ID each.</li>
+    <li><a href="data/owners.json">owners.json</a> &mdash; service to team and on-call mapping.</li>
+  </ul>
+
+  <div class="code" data-lang="python"><pre><code>#!/usr/bin/env python3
+"""Lab 6b - deduplicate, correlate and route three alerts.
+
+Reads alerts.json and owners.json from this folder.
+"""
+import json
+from datetime import datetime
+
+alerts = json.load(open("alerts.json", encoding="utf-8"))
+owners = json.load(open("owners.json", encoding="utf-8"))
+
+
+def parse(moment):
+    return datetime.fromisoformat(moment.replace("Z", "+00:00"))
+
+
+# 1. Deduplicate: the same rule plus the same labels is one alert record.
+records = {}
+for alert in alerts:
+    key = (alert["name"], json.dumps(alert["labels"], sort_keys=True))
+    if key not in records or parse(alert["startsAt"]) > parse(records[key]["startsAt"]):
+        records[key] = alert
+alerts = list(records.values())
+print("After deduplication:", len(alerts), "alert records")
+for alert in alerts:
+    print("  ", alert["name"], "started", alert["startsAt"])
+
+# 2. Correlate: group by onset window, then grade the evidence.
+groups = []
+for alert in sorted(alerts, key=lambda a: a["startsAt"]):
+    placed = False
+    for group in groups:
+        onset = parse(group[0]["startsAt"])
+        if abs((parse(alert["startsAt"]) - onset).total_seconds()) &lt;= 300:
+            group.append(alert)
+            placed = True
+            break
+    if not placed:
+        groups.append([alert])
+
+print("\nCandidate groups (onset within 5 minutes):")
+for number, group in enumerate(groups, 1):
+    traced = [a for a in group if a["traceExample"]]
+    untraced = [a for a in group if not a["traceExample"]]
+    traces = {a["traceExample"] for a in traced}
+    services = sorted({a["service"] for a in group})
+    if len(group) == 1:
+        strength = "single alert"
+    elif untraced:
+        strength = "PARTIAL - no trace evidence for: " + ", ".join(a["name"] for a in untraced)
+    elif len(traces) == 1:
+        strength = "STRONG - all alerts cite the same trace " + next(iter(traces))
+    else:
+        strength = "WEAK - different traces, time overlap only"
+    print("  Group", number, ":", " + ".join(a["name"] for a in group))
+    print("    services:", ", ".join(services))
+    print("    evidence:", strength)
+    if len(group) &gt; 1 and (untraced or len(traces) &gt; 1):
+        print("    false-merge risk: similar time does not prove a shared cause. Next query:",
+              "compare the trace IDs above in Jaeger")
+
+# 3. Route: the primary owner is the deepest failing dependency, others are notified.
+# Depth is a rough map of the call chain: checkout calls payment, frontend calls checkout.
+DEPTH = {"frontend": 0, "checkout": 1, "payment": 2, "ad": 1, "load-generator": 0}
+print("\nRouting:")
+for number, group in enumerate(groups, 1):
+    pages = [a for a in group if a["severity"] == "page"] or group
+    primary = max(pages, key=lambda a: DEPTH.get(a["service"], 1))
+    owner = owners.get(primary["service"], {"team": "unknown", "oncall": "unknown"})
+    print("  Group", number, "primary owner:", owner["team"], "(" + owner["oncall"] + ")",
+          "because", primary["service"], "is the deepest failing dependency")
+    for alert in group:
+        other = owners.get(alert["service"], {})
+        if other.get("team") != owner["team"]:
+            print("    notify", other.get("team", "unknown"), "for", alert["name"])
+</code></pre></div>
+
+  <div class="code" data-lang="bash"><pre><code>python3 triage_alerts.py</code></pre></div>
+
+  <p>Decide and defend:</p>
+  <ul>
+    <li>Which alerts would you merge into one incident? Cite the timestamps and the trace evidence.</li>
+    <li>Which would you keep separate? What would have to appear to change your mind?</li>
+    <li>Who owns each incident? Who gets notified but not paged?</li>
+    <li>Name one false-merge risk and the next query that would resolve it.</li>
+  </ul>
+</section>
+
+<section class="step">
+  <h2><span class="num">6</span> Where detection methods fit</h2>
+  <table>
+    <tr><th>Technique</th><th>Good at</th><th>Weak at</th><th>In this demo</th></tr>
+    <tr><td>Rules and SLOs</td><td>Deterministic, testable paging on a defined reliability condition</td><td>Thresholds that ignore traffic shape</td><td>The failure-ratio rule you just built</td></tr>
+    <tr><td>Statistical detection</td><td>Departures from a baseline</td><td>Seasonality, sparse traffic, change points</td><td>Watch the ratio over a day of traffic</td></tr>
+    <tr><td>Language models</td><td>Interpreting messy evidence, proposing checks, writing updates</td><td>Repeatable numeric detection</td><td>Exercise 5 and Exercise 7</td></tr>
+  </table>
+  <p>Keep detection repeatable and put the model where the context is messy.</p>
+</section>
+
+<section class="step">
+  <h2>Challenges</h2>
+  <details>
+    <summary>1. Tune for no flapping</summary>
+    <p>With the flag oscillating around the threshold, find a <code class="inline">FOR_MINUTES</code> and <code class="inline">THRESHOLD</code> pair that keeps transitions below 3 in 30 minutes while still firing within 5 minutes of the onset.</p>
+  </details>
+  <details>
+    <summary>2. Add a second symptom alert</summary>
+    <p>Build a frontend symptom indicator using <code class="inline">http_server_request_duration_seconds_count{service_name="frontend", http_response_status_code="422"}</code> divided by all frontend requests. Compare its firing timeline with the checkout alert. Which is the better page?</p>
+  </details>
+  <details>
+    <summary>3. Missing-data policy</summary>
+    <p>Change the script to resolve the alert after 5 minutes of no data. Which policy is safer for a checkout outage: keep, resolve, or page? Justify with the cost of a missed page versus a false page.</p>
+  </details>
+  <details>
+    <summary>4. Deduplicate by identity</summary>
+    <p>Add a duplicate of the checkout alert to <code class="inline">alerts.json</code> with a newer timestamp but identical labels. Confirm the script keeps only the newest record.</p>
+  </details>
+</section>
+
+<section class="step">
+  <h2>Troubleshooting</h2>
+  <table>
+    <tr><th>Symptom</th><th>What to check</th></tr>
+    <tr><td>Empty query result in the script</td><td>No checkout traffic in the window. Check out in the shop, or widen <code class="inline">WINDOW_MINUTES</code>.</td></tr>
+    <tr><td><code class="inline">URLError: Connection refused</code></td><td><code class="inline">PROMETHEUS_URL</code> is wrong or the demo is not running.</td></tr>
+    <tr><td>Ratio stuck at 1</td><td><code class="inline">paymentFailure</code> is at 100%. Set it to <code class="inline">off</code> for a healthy baseline.</td></tr>
+    <tr><td><code class="inline">No such file: alerts.json</code></td><td>Download both data files into the folder where you run the script.</td></tr>
+    <tr><td>Grafana rule shows "No data"</td><td>The expression is wrong or the data source URL inside the container differs. Check with the Prometheus UI first.</td></tr>
+  </table>
+</section>
+
+<div class="next">
+  <a href="ex5-log-analysis.html"><small>Back to</small><b>Exercise 5 — Read logs with Python and an AI assistant</b></a>
+  <a href="ex7-rca.html"><small>Continue with</small><b>Exercise 7 — AI-assisted root cause analysis →</b></a>
+</div>
+</main>
+
+<script src="lab.js"></script>
+</body>
+</html>

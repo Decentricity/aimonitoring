@@ -1,0 +1,35 @@
+[
+  {
+    "name": "CheckoutErrorRateHigh",
+    "service": "checkout",
+    "severity": "page",
+    "startsAt": "2026-12-08T02:54:00Z",
+    "endsAt": null,
+    "summary": "Checkout failure ratio above 20% for 5 minutes",
+    "traceExample": "a06cc5571e06883122e443bc05dfed15",
+    "labels": {"env": "training", "region": "local"},
+    "sourceQuery": "sum(rate(rpc_server_duration_milliseconds_count{rpc_service=\"oteldemo.CheckoutService\", rpc_method=\"PlaceOrder\", rpc_grpc_status_code!=\"0\"}[5m])) / sum(rate(rpc_server_duration_milliseconds_count{rpc_service=\"oteldemo.CheckoutService\", rpc_method=\"PlaceOrder\"}[5m]))"
+  },
+  {
+    "name": "PaymentChargeFailures",
+    "service": "payment",
+    "severity": "page",
+    "startsAt": "2026-12-08T02:54:30Z",
+    "endsAt": null,
+    "summary": "Payment charge span reports 'Invalid token' errors",
+    "traceExample": "a06cc5571e06883122e443bc05dfed15",
+    "labels": {"env": "training", "region": "local"},
+    "sourceQuery": "Jaeger: serviceName=payment, span.name=charge, status=ERROR"
+  },
+  {
+    "name": "ContainerMemoryHigh",
+    "service": "ad",
+    "severity": "ticket",
+    "startsAt": "2026-12-08T02:55:10Z",
+    "endsAt": null,
+    "summary": "Ad container memory above 80% of its limit",
+    "traceExample": null,
+    "labels": {"env": "training", "region": "local"},
+    "sourceQuery": "container_memory_usage_total_bytes{container_name=\"ad\"} / container_memory_usage_limit_bytes{container_name=\"ad\"}"
+  }
+]

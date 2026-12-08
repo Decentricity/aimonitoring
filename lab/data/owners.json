@@ -1,0 +1,8 @@
+{
+  "checkout": {"team": "Checkout", "oncall": "checkout-oncall", "escalation": "day2-lead"},
+  "payment": {"team": "Payments", "oncall": "payments-oncall", "escalation": "day2-lead"},
+  "ad": {"team": "Ads", "oncall": "ads-oncall", "escalation": "platform-lead"},
+  "frontend": {"team": "Storefront", "oncall": "storefront-oncall", "escalation": "day2-lead"},
+  "otel-collector": {"team": "Platform", "oncall": "platform-oncall", "escalation": "platform-lead"},
+  "load-generator": {"team": "Platform", "oncall": "platform-oncall", "escalation": "platform-lead"}
+}

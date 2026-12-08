@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exercise 5 — Read logs with Python and an AI assistant</title>
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<div class="topbar">
+  <a href="index.html">← Lab home</a>
+  <nav>
+    <a href="ex1-promql-cli.html">Exercise 1 · PromQL</a>
+    <a href="ex2-ai-api.html">Exercise 2 · AI API</a>
+    <a href="ex4-openai-rag.html">Exercise 4 · Files &amp; RAG</a>
+    <a href="ex5-log-analysis.html" class="active">Exercise 5 · Logs</a>
+    <a href="ex6-alerting.html">Exercise 6 · Alerting</a>
+    <a href="ex7-rca.html">Exercise 7 · RCA</a>
+  </nav>
+</div>
+
+<main class="wrap">
+<header class="hero">
+  <p class="eyebrow">Exercise 5 &middot; 60&ndash;90 minutes &middot; intermediate</p>
+  <h1>Read logs with Python and an AI assistant</h1>
+  <p class="lead">Payment requests are logged as they arrive, finish, or fail. You will find those logs in Grafana, fetch them with Python, count the repeated messages, choose good examples, and give an AI assistant a handover it can verify.</p>
+</header>
+
+<section class="step">
+  <h2><span class="num">1</span> What you need</h2>
+  <ul>
+    <li>The Astronomy Shop demo running locally or on the network. Logs go to OpenSearch, which the demo publishes on port <code class="inline">9200</code>.</li>
+    <li>Python 3.9+ (Exercise 2) and an AI chat tool (Exercise 2). No extra Python packages are needed.</li>
+    <li>Optionally, Ollama with an embedding model for the last step.</li>
+  </ul>
+  <p>If the demo runs on the class machine, set <code class="inline">DEMO_HOST</code> as in Exercise 1. All scripts below take the host from a constant at the top, which you change once.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">2</span> Find the payment logs in Grafana</h2>
+  <ol>
+    <li>Open <code class="inline">http://HOST:8080/grafana/explore</code>.</li>
+    <li>Choose the <b>OpenSearch</b> data source, then query mode <b>Lucene</b> and type <b>Logs</b>.</li>
+    <li>Set the time range to the last hour (or the time of your checkouts).</li>
+    <li>Run <code class="inline">body:"Charge request received"</code>. Expand a row and find the service field: <code class="inline">resource.service.name</code> with value <code class="inline">payment</code>.</li>
+    <li>Run <code class="inline">resource.service.name:"payment"</code> instead. Compare <i>Charge request received</i> with <i>Transaction complete</i>. A request can arrive and still fail, so also look at warnings around a failed checkout.</li>
+  </ol>
+  <p class="tip">A 422 checkout makes the payment service log an error. Set <code class="inline">paymentFailure</code> to <code class="inline">100%</code> in the flag UI (<code class="inline">http://HOST:4000/</code>) and check out from the shop to produce one, then set it back to <code class="inline">off</code>.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">3</span> Fetch and normalize logs with Python</h2>
+  <p>Grafana shows the logs; OpenSearch stores them. This script asks OpenSearch directly and writes two files:</p>
+  <ul>
+    <li><code class="inline">raw.json</code> &mdash; the original entries exactly as OpenSearch returns them.</li>
+    <li><code class="inline">rows.jsonl</code> &mdash; one simplified row per line with <code class="inline">id, time, service, level, message, detail, trace</code>.</li>
+  </ul>
+  <p>The <code class="inline">id</code> field lets you go back to the original entry. The <code class="inline">trace</code> field links a log to its trace in Jaeger, when available.</p>
+
+  <div class="code" data-lang="python"><pre><code>#!/usr/bin/env python3
+"""Lab 5a - fetch payment logs from OpenSearch and normalize them.
+
+CHANGE THESE CONSTANTS TO MATCH YOUR TRAINING ENVIRONMENT:
+
+  OPENSEARCH_URL
+      - demo on this machine:      http://localhost:9200
+      - demo on the class machine: http://CLASS_MACHINE_IP:9200
+      - custom docker port:        docker port opensearch 9200/tcp
+        (the port after the last colon)
+"""
+import json
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+OPENSEARCH_URL = "http://localhost:9200"  # CHANGE ME
+QUERY_TEXT = "payment"
+LOOKBACK_MINUTES = 120
+MAX_ROWS = 30
+
+
+def search():
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(minutes=LOOKBACK_MINUTES)
+    body = {
+        "size": MAX_ROWS,
+        "sort": [{"@timestamp": "desc"}],
+        "query": {
+            "bool": {
+                "must": [{"query_string": {"query": QUERY_TEXT}}],
+                "filter": [
+                    {
+                        "range": {
+                            "@timestamp": {
+                                "gte": start.isoformat(),
+                                "lte": end.isoformat(),
+                            }
+                        }
+                    }
+                ],
+            }
+        },
+    }
+    url = OPENSEARCH_URL.rstrip("/") + "/otel-logs-*/_search?ignore_unavailable=true"
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return json.load(response)
+
+
+def normalize(hit):
+    source = hit["_source"]
+    return {
+        "id": hit["_index"] + "/" + hit["_id"],
+        "time": source.get("@timestamp"),
+        "service": source.get("resource", {}).get("service.name"),
+        "level": source.get("severity", {}).get("text"),
+        "message": source.get("body"),
+        "detail": source.get("attributes", {}).get("details"),
+        "trace": source.get("traceId") or None,
+    }
+
+
+if __name__ == "__main__":
+    hits = search()["hits"]["hits"]
+    rows = [normalize(hit) for hit in hits]
+    with open("raw.json", "w", encoding="utf-8") as handle:
+        json.dump(hits, handle, indent=2)
+    with open("rows.jsonl", "w", encoding="utf-8") as handle:
+        for row in rows:
+            handle.write(json.dumps(row) + "\n")
+    print("Searched", repr(QUERY_TEXT), "in the last", LOOKBACK_MINUTES, "minutes")
+    print("Saved", len(rows), "rows to rows.jsonl (raw hits in raw.json)")
+    for row in rows[:5]:
+        print(" ", row["time"], row["service"], row["level"], "-", row["message"])
+</code></pre></div>
+
+  <div class="code" data-lang="bash"><pre><code>mkdir -p ~/logs-lab
+cd ~/logs-lab
+python3 fetch_logs.py</code></pre></div>
+
+  <p>Open both files and find the same entry. In <code class="inline">raw.json</code> it is nested under <code class="inline">_source</code>; in <code class="inline">rows.jsonl</code> it is one flat line. Which row would you follow into Jaeger, using its trace ID?</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">4</span> Count the messages</h2>
+  <p>Repeated messages hide the interesting ones. First count five rows by hand, then let Python count the whole file:</p>
+
+  <div class="code" data-lang="python"><pre><code>#!/usr/bin/env python3
+"""Lab 5b - group repeated log messages and pick examples for an LLM.
+
+Reads rows.jsonl from lab 5a and writes groups.json.
+"""
+import json
+from collections import OrderedDict
+
+rows = [json.loads(line) for line in open("rows.jsonl", encoding="utf-8")]
+groups = OrderedDict()
+for row in rows:
+    key = (row["service"], row["level"], row["message"])
+    group = groups.setdefault(
+        key, {"count": 0, "first": row["time"], "last": row["time"], "ids": []}
+    )
+    group["count"] += 1
+    group["first"] = min(group["first"], row["time"])
+    group["last"] = max(group["last"], row["time"])
+    if len(group["ids"]) < 3:
+        group["ids"].append(row["id"])
+
+ordered = sorted(groups.items(), key=lambda item: item[1]["count"], reverse=True)
+print("count  level    service      message")
+for (service, level, message), group in ordered:
+    print(group["count"], " ", level or "-", " ", service or "-", " ", message)
+
+with open("groups.json", "w", encoding="utf-8") as handle:
+    json.dump(
+        [
+            {"service": s, "level": l, "message": m, **g}
+            for (s, l, m), g in ordered
+        ],
+        handle,
+        indent=2,
+    )
+print()
+print("Saved groups.json")
+print("Sum of group counts:", sum(g["count"] for _, g in ordered), "rows:", len(rows))
+</code></pre></div>
+
+  <div class="code" data-lang="bash"><pre><code>python3 group_logs.py</code></pre></div>
+
+  <p>The sum of the group counts must equal the number of rows saved by the previous script. Two <i>Charge request received</i> entries mean the service logged two arrivals. To count failures, look at the outcomes and levels, not the arrivals.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">5</span> Choose examples and build the handover prompt</h2>
+  <p>Do not paste all 30 rows into the AI chat. Give it the summary and a few chosen examples, and tell it how you chose them. This script prints a ready prompt:</p>
+
+  <div class="code" data-lang="python"><pre><code>#!/usr/bin/env python3
+"""Lab 5c - build the handover prompt for an AI assistant.
+
+Reads groups.json and rows.jsonl from labs 5a/5b.
+Paste the printed prompt into your AI chat tool (Exercise 2).
+"""
+import json
+
+groups = json.load(open("groups.json", encoding="utf-8"))
+rows = [json.loads(line) for line in open("rows.jsonl", encoding="utf-8")]
+
+examples = [r for r in rows if (r["level"] or "").lower() not in ("info", "debug")][:5]
+examples += rows[:5]
+
+lines = ["I searched the OpenTelemetry Astronomy Shop payment logs."]
+lines.append("Rows searched: {}. Groups found: {}.".format(len(rows), len(groups)))
+lines.append("")
+lines.append("Groups (count, level, service, message, first, last, example log IDs):")
+for group in groups[:12]:
+    lines.append(
+        "- {count}x {level} {service}: {message!r} ({first} .. {last}) ids={ids}".format(
+            **group
+        )
+    )
+lines.append("")
+lines.append("Example rows:")
+seen = set()
+for row in examples:
+    if row["id"] in seen:
+        continue
+    seen.add(row["id"])
+    lines.append(json.dumps(row))
+lines.append("")
+lines.append(
+    "What did the payment service record? For each finding, quote a message "
+    "and give its log ID. When you give a count, say which rows you counted."
+)
+lines.append(
+    "What can we tell about the checkout outcome? If the evidence is missing, "
+    "say what is missing. Suggest one check I can make in the demo."
+)
+print("\n".join(lines))
+</code></pre></div>
+
+  <div class="code" data-lang="bash"><pre><code>python3 build_handover.py</code></pre></div>
+
+  <p>Copy the output into your AI tool. Read the answer carefully:</p>
+  <ul>
+    <li>Does every claim quote a message <b>and</b> a log ID?</li>
+    <li>Is every count traceable to the group output?</li>
+    <li>Does it claim a checkout succeeded just because a charge request arrived? That claim needs a completion or failure from the same trace.</li>
+  </ul>
+</section>
+
+<section class="step">
+  <h2><span class="num">6</span> Compare wording with embeddings (optional)</h2>
+  <p>Do these messages mean the same thing?</p>
+  <table>
+    <tr><th>Label</th><th>Message</th></tr>
+    <tr><td>A</td><td>&ldquo;Charge request received.&rdquo;</td></tr>
+    <tr><td>B</td><td>&ldquo;A payment request arrived.&rdquo;</td></tr>
+    <tr><td>C</td><td>&ldquo;No payment request arrived.&rdquo;</td></tr>
+  </table>
+  <p>Predict first: which pair is closer, A/B or A/C? Then measure. This needs Ollama with an embedding model:</p>
+  <div class="code" data-lang="bash"><pre><code>ollama pull nomic-embed-text</code></pre></div>
+
+  <div class="code" data-lang="python"><pre><code>#!/usr/bin/env python3
+"""Lab 5d - compare the meaning of log messages with embeddings.
+
+CHANGE OLLAMA_URL if Ollama runs on another machine.
+"""
+import json
+import math
+import urllib.error
+import urllib.request
+
+OLLAMA_URL = "http://localhost:11434"  # CHANGE ME if needed
+EMBED_MODEL = "nomic-embed-text"
+
+MESSAGES = {
+    "A": "Charge request received.",
+    "B": "A payment request arrived.",
+    "C": "No payment request arrived.",
+}
+
+
+def embed(text):
+    request = urllib.request.Request(
+        OLLAMA_URL.rstrip("/") + "/api/embed",
+        data=json.dumps({"model": EMBED_MODEL, "input": text}).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return json.load(response)["embeddings"][0]
+    except urllib.error.HTTPError as error:
+        raise SystemExit(
+            "Ollama returned HTTP {}. Is the embedding model installed? "
+            "Run: ollama pull {}".format(error.code, EMBED_MODEL)
+        )
+    except urllib.error.URLError as error:
+        raise SystemExit(
+            "Could not reach Ollama at {}: {}".format(OLLAMA_URL, error.reason)
+        )
+
+
+def cosine(a, b):
+    dot = sum(x * y for x, y in zip(a, b))
+    return dot / (math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b)))
+
+
+vectors = {name: embed(text) for name, text in MESSAGES.items()}
+print("Similarity to A ('Charge request received.'):")
+for name in ("B", "C"):
+    print("  A vs", name, round(cosine(vectors["A"], vectors[name]), 3))
+print("A small word like 'no' can change what an engineer should do.")
+</code></pre></div>
+
+  <div class="code" data-lang="bash"><pre><code>python3 compare_wording.py</code></pre></div>
+  <p>A high similarity does not mean the same meaning. The vector score only measures closeness &mdash; you still have to read the messages.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">7</span> Pair review</h2>
+  <p>Swap your handover with a partner. For each claim:</p>
+  <ol>
+    <li>Find the cited log ID in <code class="inline">raw.json</code>.</li>
+    <li>Recount one group in <code class="inline">groups.json</code>.</li>
+    <li>Rewrite any sentence that claims more than the records show.</li>
+  </ol>
+  <p>Finish with three lines: what happened, what you still need to learn, and the next check you would run.</p>
+</section>
+
+<section class="step">
+  <h2>Challenges</h2>
+  <details>
+    <summary>1. Count arrivals and outcomes</summary>
+    <p>Count the charge arrivals, completions, and failures in your window. Do the arrivals equal completions plus failures? If not, what could explain the difference (sampling, time window, missing logs)?</p>
+  </details>
+  <details>
+    <summary>2. Follow one trace</summary>
+    <p>Pick a row with a trace ID and open that trace in Jaeger. Does the log message match the span status? Which came first in time?</p>
+  </details>
+  <details>
+    <summary>3. Make the window smaller</summary>
+    <p>Set <code class="inline">LOOKBACK_MINUTES = 10</code> and <code class="inline">QUERY_TEXT = "Payment request failed"</code> while failures are at 100%. How does the group output change?</p>
+  </details>
+  <details>
+    <summary>4. Improve the handover prompt</summary>
+    <p>Add one instruction that would have prevented a wrong or unsupported claim in the answer you received. Rerun and compare.</p>
+  </details>
+</section>
+
+<section class="step">
+  <h2>Troubleshooting</h2>
+  <table>
+    <tr><th>Symptom</th><th>What to check</th></tr>
+    <tr><td><code class="inline">URLError: Connection refused</code></td><td>OpenSearch is not reachable. Is the demo running? Is <code class="inline">OPENSEARCH_URL</code> correct (port 9200 unless your docker mapping differs)?</td></tr>
+    <tr><td>Zero rows saved</td><td>Widen the time window or change <code class="inline">QUERY_TEXT</code>. Generate traffic by checking out in the shop.</td></tr>
+    <tr><td><code class="inline">FileNotFoundError: rows.jsonl</code></td><td>Run the scripts in order: fetch, group, handover, in the same folder.</td></tr>
+    <tr><td><code class="inline">ollama: command not found</code> or embed error</td><td>Install Ollama, start it, and run <code class="inline">ollama pull nomic-embed-text</code>. Skip this step if you cannot.</td></tr>
+  </table>
+</section>
+
+<div class="next">
+  <a href="ex4-openai-rag.html"><small>Back to</small><b>Exercise 4 — Give an AI model your datasets</b></a>
+  <a href="ex6-alerting.html"><small>Continue with</small><b>Exercise 6 — Alerting and signal quality →</b></a>
+</div>
+</main>
+
+<script src="lab.js"></script>
+</body>
+</html>

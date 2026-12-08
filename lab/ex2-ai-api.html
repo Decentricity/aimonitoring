@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exercise 2 — Ask an AI model from Python</title>
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<div class="topbar">
+  <a href="index.html">← Lab home</a>
+  <nav>
+    <a href="ex1-promql-cli.html">Exercise 1 · PromQL</a>
+    <a href="ex2-ai-api.html" class="active">Exercise 2 · AI API</a>
+    <a href="ex4-openai-rag.html">Exercise 4 · Files &amp; RAG</a>
+    <a href="ex5-log-analysis.html">Exercise 5 · Logs</a>
+    <a href="ex6-alerting.html">Exercise 6 · Alerting</a>
+    <a href="ex7-rca.html">Exercise 7 · RCA</a>
+  </nav>
+</div>
+
+<main class="wrap">
+<header class="hero">
+  <p class="eyebrow">Exercise 2 &middot; 20&ndash;30 minutes &middot; beginner</p>
+  <h1>Ask an AI model from Python</h1>
+  <p class="lead">Install Python, copy one small script, and call a language model from Groq, OpenAI, Anthropic (Claude), a local Ollama server, or the Codex CLI installed on your machine. Then give the model live Prometheus data and ask it a question about your demo.</p>
+</header>
+
+<section class="step">
+  <h2><span class="num">1</span> Install Python</h2>
+  <p>The script uses only the Python standard library, so you do not need to install any packages with pip. You need Python 3.9 or newer.</p>
+
+  <div class="os">
+    <div class="card">
+      <h4>Ubuntu / Debian</h4>
+      <div class="code" data-lang="bash"><pre><code>sudo apt update
+sudo apt install -y python3</code></pre></div>
+    </div>
+    <div class="card">
+      <h4>macOS</h4>
+      <div class="code" data-lang="bash"><pre><code>brew install python</code></pre></div>
+      <p style="font-size:12.5px;color:var(--muted)">Or download the installer from <a href="https://www.python.org/downloads/macos/">python.org</a>.</p>
+    </div>
+    <div class="card">
+      <h4>Windows</h4>
+      <div class="code" data-lang="powershell"><pre><code>winget install -e --id Python.Python.3.12</code></pre></div>
+      <p style="font-size:12.5px;color:var(--muted)">Or download the installer from <a href="https://www.python.org/downloads/windows/">python.org</a> and tick <b>Add python.exe to PATH</b>.</p>
+    </div>
+  </div>
+
+  <p>Verify the installation:</p>
+  <div class="os">
+    <div class="card">
+      <h4>Linux &amp; macOS</h4>
+      <div class="code" data-lang="bash"><pre><code>python3 --version</code></pre></div>
+    </div>
+    <div class="card">
+      <h4>Windows &middot; PowerShell</h4>
+      <div class="code" data-lang="powershell"><pre><code>py --version</code></pre></div>
+    </div>
+  </div>
+  <div class="expected"><pre><code>Python 3.12.x</code></pre></div>
+</section>
+
+<section class="step">
+  <h2><span class="num">2</span> Create the script</h2>
+  <p>Make a folder for the lab and create a file named <code class="inline">ask_ai.py</code>. Copy the entire block below into that file and save it.</p>
+
+  <div class="os">
+    <div class="card">
+      <h4>Linux &amp; macOS</h4>
+      <div class="code" data-lang="bash"><pre><code>mkdir -p ~/ai-lab
+cd ~/ai-lab
+nano ask_ai.py        # or: code ask_ai.py</code></pre></div>
+    </div>
+    <div class="card">
+      <h4>Windows &middot; PowerShell</h4>
+      <div class="code" data-lang="powershell"><pre><code>mkdir $HOME\ai-lab
+cd $HOME\ai-lab
+notepad ask_ai.py</code></pre></div>
+    </div>
+  </div>
+
+  <div class="code" data-lang="python"><pre><code>#!/usr/bin/env python3
+"""Ask an AI model a question, optionally with live Prometheus context.
+
+Providers: groq, openai, anthropic, ollama, codex (local Codex CLI).
+Only the Python standard library is used.
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+PROVIDERS = {
+    "groq": {
+        "base_url": "https://api.groq.com/openai/v1",
+        "key_env": "GROQ_API_KEY",
+        "model": "llama-3.1-8b-instant",
+        "kind": "openai",
+    },
+    "openai": {
+        "base_url": "https://api.openai.com/v1",
+        "key_env": "OPENAI_API_KEY",
+        "model": "gpt-4o-mini",
+        "kind": "openai",
+    },
+    "ollama": {
+        "base_url": os.environ.get("OLLAMA_HOST", "http://localhost:11434/v1"),
+        "key_env": None,
+        "model": "llama3.2",
+        "kind": "openai",
+    },
+    "anthropic": {
+        "base_url": "https://api.anthropic.com/v1",
+        "key_env": "ANTHROPIC_API_KEY",
+        "model": "claude-3-5-haiku-latest",
+        "kind": "anthropic",
+    },
+    "codex": {
+        "base_url": None,
+        "key_env": None,
+        "model": None,
+        "kind": "codex",
+    },
+}
+
+
+def prometheus_context(host, query):
+    """Fetch an instant PromQL result and return it as readable JSON text."""
+    url = "http://{}:9090/api/v1/query?{}".format(
+        host, urllib.parse.urlencode({"query": query})
+    )
+    with urllib.request.urlopen(url, timeout=10) as response:
+        payload = json.load(response)
+    return json.dumps(payload.get("data", {}), indent=2)[:4000]
+
+
+def post_json(url, body, headers):
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json", **headers},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=300) as response:
+        return json.load(response)
+
+
+def ask_openai_compatible(base_url, model, messages, api_key):
+    headers = {"Authorization": "Bearer {}".format(api_key)} if api_key else {}
+    payload = post_json(
+        base_url.rstrip("/") + "/chat/completions",
+        {"model": model, "messages": messages, "temperature": 0.2},
+        headers,
+    )
+    return payload["choices"][0]["message"]["content"]
+
+
+def ask_anthropic(model, messages, api_key):
+    system = "\n".join(m["content"] for m in messages if m["role"] == "system")
+    conversation = [m for m in messages if m["role"] != "system"]
+    body = {"model": model, "max_tokens": 1024, "messages": conversation}
+    if system:
+        body["system"] = system
+    payload = post_json(
+        "https://api.anthropic.com/v1/messages",
+        body,
+        {"x-api-key": api_key, "anthropic-version": "2023-06-01"},
+    )
+    return "".join(part.get("text", "") for part in payload.get("content", []))
+
+
+def ask_codex(model, messages):
+    """Run the locally installed Codex CLI non-interactively: codex exec."""
+    exe = shutil.which("codex")
+    if not exe:
+        sys.exit(
+            "codex CLI not found. Install it, then log in with 'codex login'. "
+            "See https://github.com/openai/codex"
+        )
+    prompt = "\n\n".join(message["content"] for message in messages)
+    command = [exe, "exec", "--skip-git-repo-check", "--sandbox", "read-only"]
+    if model:
+        command += ["--model", model]
+    command.append(prompt)
+    if os.name == "nt" and exe.lower().endswith((".cmd", ".bat")):
+        command = ["cmd", "/c"] + command
+    try:
+        result = subprocess.run(
+            command, capture_output=True, text=True, timeout=600
+        )
+    except subprocess.TimeoutExpired:
+        sys.exit("codex exec did not finish within 10 minutes")
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()
+        sys.exit("codex exec failed (exit {}): {}".format(result.returncode, detail[:500]))
+    return result.stdout.strip()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--provider", choices=sorted(PROVIDERS), default="ollama")
+    parser.add_argument("--model", help="Override the provider's default model")
+    parser.add_argument(
+        "--prompt",
+        default="Explain what the Prometheus metric 'up' means in two sentences.",
+    )
+    parser.add_argument("--promql", help="PromQL query; its result is added to the prompt")
+    parser.add_argument(
+        "--demo-host",
+        default=os.environ.get("DEMO_HOST", "localhost"),
+        help="Host running the demo (default: $DEMO_HOST or localhost)",
+    )
+    args = parser.parse_args()
+
+    config = PROVIDERS[args.provider]
+    model = args.model or config["model"]
+    api_key = os.environ.get(config["key_env"]) if config["key_env"] else None
+    if config["key_env"] and not api_key:
+        sys.exit(
+            "Set {} before running, for example:\n  export {}='your-key'".format(
+                config["key_env"], config["key_env"]
+            )
+        )
+
+    prompt = args.prompt
+    if args.promql:
+        try:
+            context = prometheus_context(args.demo_host, args.promql)
+        except Exception as error:
+            sys.exit(
+                "Could not query Prometheus at {}:9090: {}".format(args.demo_host, error)
+            )
+        prompt = (
+            "Use this live Prometheus result to answer the question.\n"
+            "PromQL: {}\n\n{}\n\nQuestion: {}".format(args.promql, context, args.prompt)
+        )
+
+    messages = [
+        {"role": "system", "content": "You are a concise teaching assistant for an observability lab."},
+        {"role": "user", "content": prompt},
+    ]
+
+    try:
+        if config["kind"] == "codex":
+            answer = ask_codex(model, messages)
+        elif config["kind"] == "anthropic":
+            answer = ask_anthropic(model, messages, api_key)
+        else:
+            answer = ask_openai_compatible(config["base_url"], model, messages, api_key)
+    except urllib.error.HTTPError as error:
+        sys.exit(
+            "HTTP {} from {}: {}".format(
+                error.code, args.provider, error.read().decode(errors="replace")[:500]
+            )
+        )
+    except urllib.error.URLError as error:
+        sys.exit("Could not reach {}: {}".format(args.provider, error.reason))
+
+    print(answer)
+
+
+if __name__ == "__main__":
+    main()</code></pre></div>
+
+  <p class="tip">The file must be named <code class="inline">ask_ai.py</code> and the indentation must be preserved exactly. If you paste into an editor that auto-indents, paste as plain text.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">3</span> Understand what the script does</h2>
+  <ul>
+    <li><b><code class="inline">PROVIDERS</code></b> maps each provider to its endpoint, the environment variable that holds its API key, and a default model.</li>
+    <li><b><code class="inline">--provider</code></b> chooses one of <code class="inline">groq</code>, <code class="inline">openai</code>, <code class="inline">anthropic</code>, or <code class="inline">ollama</code>. <code class="inline">--model</code> overrides the default model.</li>
+    <li><b>API keys</b> come from environment variables, never from the script itself. This keeps secrets out of files you might share.</li>
+    <li><b>OpenAI-compatible requests</b> are used for Groq, OpenAI, and Ollama: they all expose <code class="inline">/chat/completions</code>. Anthropic uses its own <code class="inline">/v1/messages</code> endpoint and headers.</li>
+    <li><b><code class="inline">codex</code></b> does not call an HTTP API at all. It runs the Codex CLI already installed on your machine with <code class="inline">codex exec</code>, so it reuses your existing Codex login and needs no API key.</li>
+    <li><b><code class="inline">--promql</code></b> optionally runs a query against Prometheus and includes the result in the prompt, so the model answers from your live data instead of guessing.</li>
+    <li><b>Errors</b> are reported with the HTTP status and the provider's message, which is usually enough to fix a bad key or a wrong model name.</li>
+  </ul>
+</section>
+
+<section class="step">
+  <h2><span class="num">4</span> Set your API key</h2>
+  <p>Set only the variable for the provider you want to use. Ollama needs no key.</p>
+
+  <div class="os">
+    <div class="card">
+      <h4>Linux &amp; macOS</h4>
+      <div class="code" data-lang="bash"><pre><code># Groq
+export GROQ_API_KEY="gsk_..."
+
+# OpenAI
+export OPENAI_API_KEY="sk-..."
+
+# Anthropic
+export ANTHROPIC_API_KEY="sk-ant-..."</code></pre></div>
+    </div>
+    <div class="card">
+      <h4>Windows &middot; PowerShell</h4>
+      <div class="code" data-lang="powershell"><pre><code># Groq
+$env:GROQ_API_KEY = "gsk_..."
+
+# OpenAI
+$env:OPENAI_API_KEY = "sk-..."
+
+# Anthropic
+$env:ANTHROPIC_API_KEY = "sk-ant-..."</code></pre></div>
+    </div>
+  </div>
+
+  <p>Where to get keys: <a href="https://console.groq.com/keys">Groq</a>, <a href="https://platform.openai.com/api-keys">OpenAI</a>, <a href="https://console.anthropic.com/">Anthropic</a>. Treat keys like passwords: do not paste them into chat, screenshots, or shared documents.</p>
+  <p class="warn">If you use a local Ollama model, no key is needed. Install Ollama from <a href="https://ollama.com/download">ollama.com</a>, then start it with <code class="inline">ollama serve</code> (the desktop app starts it automatically).</p>
+  <p class="tip">The <code class="inline">codex</code> provider needs no API key either: install the Codex CLI (for example with <code class="inline">npm install -g @openai/codex</code> or the installer from <a href="https://github.com/openai/codex">github.com/openai/codex</a>) and sign in once with <code class="inline">codex login</code>.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">5</span> Run the script</h2>
+  <p>Try the provider you configured. The first run downloads the model if you are using Ollama.</p>
+
+  <h3>Ollama (local, no API key)</h3>
+  <div class="code" data-lang="bash"><pre><code>ollama pull llama3.2
+python3 ask_ai.py --provider ollama --model llama3.2 \
+  --prompt "Explain what the Prometheus metric 'up' means."</code></pre></div>
+  <p>On Windows, replace <code class="inline">python3</code> with <code class="inline">py</code>.</p>
+
+  <h3>Groq</h3>
+  <div class="code" data-lang="bash"><pre><code>python3 ask_ai.py --provider groq \
+  --prompt "Explain what the Prometheus metric 'up' means."</code></pre></div>
+
+  <h3>OpenAI</h3>
+  <div class="code" data-lang="bash"><pre><code>python3 ask_ai.py --provider openai \
+  --prompt "Explain what the Prometheus metric 'up' means."</code></pre></div>
+
+  <h3>Anthropic (Claude)</h3>
+  <div class="code" data-lang="bash"><pre><code>python3 ask_ai.py --provider anthropic \
+  --prompt "Explain what the Prometheus metric 'up' means."</code></pre></div>
+
+  <h3>Codex CLI (local, no API key)</h3>
+  <div class="code" data-lang="bash"><pre><code>python3 ask_ai.py --provider codex \
+  --prompt "Explain what the Prometheus metric 'up' means."</code></pre></div>
+  <p>The script runs <code class="inline">codex exec</code> with your prompt. Add <code class="inline">--model</code> to pick a specific model; without it the CLI uses its configured default.</p>
+
+  <div class="expected"><pre><code>The metric "up" reports whether a Prometheus scrape target is reachable.
+A value of 1 means the target responded successfully; 0 means the scrape failed.</code></pre></div>
+  <p>The exact wording will differ between models. What matters is that the script prints a short answer and exits without an error.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">6</span> Ask about your own demo data</h2>
+  <p>This is where the exercise connects to Exercise 1. The script fetches a PromQL result from your demo and includes it in the prompt. Set <code class="inline">DEMO_HOST</code> exactly as you did in Exercise 1.</p>
+
+  <div class="os">
+    <div class="card">
+      <h4>Linux &amp; macOS</h4>
+      <div class="code" data-lang="bash"><pre><code>export DEMO_HOST=localhost   # or the class machine
+
+python3 ask_ai.py --provider ollama --model llama3.2 \
+  --promql 'sum by (service_name) (rate(http_server_request_duration_seconds_count[5m]))' \
+  --prompt "Which service has the highest request rate, and what could that mean?"</code></pre></div>
+    </div>
+    <div class="card">
+      <h4>Windows &middot; PowerShell</h4>
+      <div class="code" data-lang="powershell"><pre><code>$env:DEMO_HOST = "localhost"   # or the class machine
+
+py ask_ai.py --provider ollama --model llama3.2 --promql 'sum by (service_name) (rate(http_server_request_duration_seconds_count[5m]))' --prompt "Which service has the highest request rate, and what could that mean?"</code></pre></div>
+    </div>
+  </div>
+
+  <p>The script prints the model's answer. Compare it with the raw JSON from Exercise 1, step 6. The model should identify the busiest service, but it can misread numbers or invent details &mdash; always verify important conclusions against the raw query.</p>
+
+  <h3>Try another question</h3>
+  <ul>
+    <li>Ask for a PromQL query that finds the route with the most server errors, then run that query from Exercise 1.</li>
+    <li>Ask the model to explain what <code class="inline">rate(...[5m])</code> means, and check its answer against the explanation in Exercise 1.</li>
+    <li>Try the same prompt with two different providers and compare the answers.</li>
+  </ul>
+</section>
+
+<section class="step">
+  <h2>Troubleshooting</h2>
+  <table>
+    <tr><th>Symptom</th><th>What to check</th></tr>
+    <tr><td><code class="inline">python3: command not found</code></td><td>Install Python (step 1). On Windows use <code class="inline">py</code> instead of <code class="inline">python3</code>.</td></tr>
+    <tr><td><code class="inline">HTTP 401</code> or <code class="inline">403</code></td><td>The API key is missing, wrong, or expired. Print it with <code class="inline">echo $GROQ_API_KEY</code> (Linux/macOS) or <code class="inline">echo $env:GROQ_API_KEY</code> (PowerShell) and compare it with the provider's console.</td></tr>
+    <tr><td><code class="inline">HTTP 404</code> mentioning the model</td><td>The model name is not available for that provider. Pass a current model with <code class="inline">--model</code>.</td></tr>
+    <tr><td><code class="inline">Could not reach ollama</code> or <code class="inline">Connection refused</code></td><td>Ollama is not running. Start it with <code class="inline">ollama serve</code> or open the desktop app. If it runs on another machine, set <code class="inline">OLLAMA_HOST</code> to that address.</td></tr>
+    <tr><td><code class="inline">Could not query Prometheus</code></td><td>The demo is not reachable at <code class="inline">DEMO_HOST:9090</code>. Repeat the readiness check from Exercise 1.</td></tr>
+    <tr><td><code class="inline">codex CLI not found</code></td><td>Install the Codex CLI and make sure <code class="inline">codex --version</code> works in the same terminal. On Windows reopen the terminal after installing so PATH refreshes.</td></tr>
+    <tr><td><code class="inline">codex exec failed ... not logged in</code></td><td>Run <code class="inline">codex login</code> once, then retry.</td></tr>
+    <tr><td><code class="inline">IndentationError</code></td><td>Paste the script again and preserve the indentation exactly. Use a plain-text editor, not a word processor.</td></tr>
+  </table>
+</section>
+
+<div class="next">
+  <a href="ex1-promql-cli.html"><small>Back to</small><b>Exercise 1 — PromQL from the CLI</b></a>
+  <a href="ex4-openai-rag.html"><small>Continue with</small><b>Exercise 4 — Give an AI model your datasets →</b></a>
+</div>
+</main>
+
+<script src="lab.js"></script>
+</body>
+</html>

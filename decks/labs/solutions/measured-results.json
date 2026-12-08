@@ -1,0 +1,37 @@
+{
+  "date": "2026-12-02",
+  "offline_core": "PASS: 11 assertions",
+  "duckdb": {
+    "payment_errors": 40,
+    "recommendation_errors": 1
+  },
+  "seasonal": {
+    "tp": 20,
+    "fp": 25,
+    "fn": 0,
+    "precision": 0.444,
+    "recall": 1.0
+  },
+  "isolation_forest": {
+    "tp": 19,
+    "fp": 9,
+    "fn": 1,
+    "precision": 0.679,
+    "recall": 0.95
+  },
+  "chronos_2": {
+    "tp": 6,
+    "fp": 39,
+    "fn": 14,
+    "precision": 0.133,
+    "recall": 0.3,
+    "result_file": "data/chronos_results.csv",
+    "model": "amazon/chronos-2",
+    "device": "cpu"
+  },
+  "drain3_and_embeddings": "Executed: final template counts 260 accepted, 40 failed, 1 cache; three clusters at the selected threshold.",
+  "docker_compose_syntax": "Both configurations validated with docker compose config --quiet",
+  "container_runtime": "Not executed: Docker daemon unavailable. Instructor rehearsal required.",
+  "live_llm": "Manual prompts supplied. No authenticated model API run was performed.",
+  "claim_boundary": "Results apply to synthetic fixtures and these package versions, not production effectiveness."
+}

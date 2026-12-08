@@ -1,0 +1,17 @@
+{
+  "RB1": {
+    "title": "Checkout payment errors",
+    "steps": {
+      "1": "Confirm checkout errors and find a matching failed payment span.",
+      "2": "Inspect recent feature-flag changes and confirm the intended training flag value.",
+      "3": "With operator approval, restore the prior flag value in the training environment.",
+      "4": "Verify successful checkouts and declining error rate for five minutes."
+    }
+  },
+  "RB2": {
+    "title": "Recommendation cache failure",
+    "steps": {
+      "1": "Check cache health and recommendation logs separately."
+    }
+  }
+}

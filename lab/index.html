@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guided Labs — Astronomy Shop</title>
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<div class="topbar">
+  <a href="/">← Class portal</a>
+  <nav>
+    <a href="ex1-promql-cli.html">Exercise 1 · PromQL</a>
+    <a href="ex2-ai-api.html">Exercise 2 · AI API</a>
+    <a href="ex4-openai-rag.html">Exercise 4 · Files &amp; RAG</a>
+    <a href="ex5-log-analysis.html">Exercise 5 · Logs</a>
+    <a href="ex6-alerting.html">Exercise 6 · Alerting</a>
+    <a href="ex7-rca.html">Exercise 7 · RCA</a>
+  </nav>
+</div>
+
+<main class="wrap">
+<header class="hero">
+  <p class="eyebrow">Guided labs</p>
+  <h1>Learn observability by doing</h1>
+  <p class="lead">Short, step-by-step exercises against the Astronomy Shop demo. Every exercise works whether the demo runs on your own machine or on the class machine.</p>
+</header>
+
+<section class="step">
+  <h2><span class="num">0</span> Before you start</h2>
+  <p>Each exercise asks you to set one environment variable, <code class="inline">DEMO_HOST</code>, that points at the machine running the demo. You only set it once per terminal session.</p>
+  <div class="os">
+    <div class="card">
+      <h4>Demo on your own machine</h4>
+      <p>Use <code class="inline">localhost</code>. The demo must be running on your computer.</p>
+    </div>
+    <div class="card">
+      <h4>Demo on the class machine</h4>
+      <p>Use the address shown on the <a href="/">class portal</a> &mdash; for example <code class="inline">192.168.1.30</code> if the portal is at <code class="inline">http://192.168.1.30/</code>.</p>
+    </div>
+  </div>
+  <p>The exercises give the exact command for Linux, macOS, and Windows. If you use a different port for Prometheus (for example <code class="inline">19090</code>), replace <code class="inline">9090</code> in the commands.</p>
+</section>
+
+<h2 style="font-size:20px;margin:26px 0 10px">Exercises</h2>
+<div class="grid">
+  <a class="card" href="ex1-promql-cli.html">
+    <b>Exercise 1 &mdash; Query Prometheus from the command line</b>
+    <p>Use curl or wget to ask Prometheus for live metrics, read the JSON, filter with labels, calculate rates, and query a time range. 15&ndash;20 minutes, beginner.</p>
+  </a>
+  <a class="card" href="ex2-ai-api.html">
+    <b>Exercise 2 &mdash; Ask an AI model from Python</b>
+    <p>Install Python, copy a small script, and call Groq, OpenAI, Claude, the Codex CLI, or a local Ollama model. Optionally feed the model live Prometheus data. 20&ndash;30 minutes, beginner.</p>
+  </a>
+  <a class="card" href="ex4-openai-rag.html">
+    <b>Exercise 4 &mdash; Give an AI model your datasets</b>
+    <p>Upload Astronomy Shop documentation and synthetic incidents to the OpenAI platform. Compare direct file context with managed vector RAG, then query the datasets from Python. 45&ndash;60 minutes, intermediate.</p>
+  </a>
+  <a class="card" href="ex5-log-analysis.html">
+    <b>Exercise 5 &mdash; Read logs with Python and an AI assistant</b>
+    <p>Find the payment logs, normalize them with Python, count the repeated messages, choose examples, and build a verifiable handover prompt for an AI chat. 60&ndash;90 minutes, intermediate.</p>
+  </a>
+  <a class="card" href="ex6-alerting.html">
+    <b>Exercise 6 &mdash; Design an alert and judge its signal quality</b>
+    <p>Build a customer-facing indicator from real metrics, apply sustained-breach and missing-data rules, then triage three alerts: what to merge, what to keep separate, and who owns the incident. 45&ndash;60 minutes, intermediate.</p>
+  </a>
+  <a class="card" href="ex7-rca.html">
+    <b>Exercise 7 &mdash; AI-assisted root cause analysis</b>
+    <p>Inject one controlled payment failure, collect evidence from metrics, traces and logs, and hand it to an AI under an observed / inferred / missing contract. 60&ndash;90 minutes, advanced.</p>
+  </a>
+  <a class="card" href="#" style="opacity:.55;pointer-events:none">
+    <b>More exercises &mdash; coming soon</b>
+    <p>Additional exercises will appear here as the course grows.</p>
+  </a>
+</div>
+
+<section class="step" style="margin-top:24px">
+  <h2>How the exercises fit together</h2>
+  <p>Exercise 1 teaches you to pull raw telemetry out of Prometheus. Exercise 2 shows how to give that telemetry to a language model and ask questions about it. Later exercises build on both: you will query logs and traces, then combine all three signals.</p>
+  <p class="tip">If a command fails, read the error message first. Most problems are a wrong host, a stopped demo, or a missing API key &mdash; each exercise lists these at the bottom.</p>
+</section>
+
+<div class="next">
+  <a href="/"><small>Return to</small><b>Class portal</b></a>
+  <a href="ex1-promql-cli.html"><small>Start with</small><b>Exercise 1 &mdash; PromQL from the CLI →</b></a>
+</div>
+</main>
+
+<script src="lab.js"></script>
+</body>
+</html>

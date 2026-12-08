@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Observability Class Material</title>
+<style>
+  :root{--bg:#0f1420;--panel:#171d2c;--line:#2b3448;--text:#e8ecf5;--muted:#9aa6bf;--accent:#6ea8fe;--accent2:#7ee0c0}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  a{color:var(--accent)}
+  .wrap{max-width:900px;margin:0 auto;padding:40px 20px 70px}
+  h1{font-size:28px;margin:0 0 6px}
+  h2{font-size:18px;margin:30px 0 10px;color:var(--accent2)}
+  p.lead{color:var(--muted);margin:0 0 20px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+  .card{display:block;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;color:var(--text);text-decoration:none}
+  .card:hover{border-color:var(--accent)}
+  .card b{color:var(--accent)}
+  .card span{display:block;color:var(--muted);font-size:13px;margin-top:4px}
+  ul{color:var(--muted)} li{margin:4px 0}
+  code{background:#121a28;border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:12.5px}
+  .note{border-left:3px solid var(--accent2);background:#12211f;color:#bfeee0;padding:10px 14px;border-radius:0 8px 8px 0;margin:16px 0;font-size:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>AI Observability &mdash; class material</h1>
+  <p class="lead">Backup mirror of the OpenTelemetry Astronomy Shop class material. Hosted with GitHub Pages.</p>
+
+  <h2>Guided labs</h2>
+  <div class="grid">
+    <a class="card" href="lab/"><b>Lab exercises</b><span>PromQL from the CLI, AI APIs, files &amp; RAG, log analysis, alerting, root cause analysis</span></a>
+  </div>
+
+  <h2>Presentations</h2>
+  <div class="grid">
+    <a class="card" href="decks/START_HERE.html"><b>START HERE</b><span>Entry point for the presentation material</span></a>
+    <a class="card" href="decks/Participant_Workbook.html"><b>Participant workbook</b><span>Exercises and notes for attendees</span></a>
+    <a class="card" href="decks/Instructor_Guide.html"><b>Instructor guide</b><span>Teaching notes per module</span></a>
+    <a class="card" href="decks/"><b>Day decks</b><span>01&ndash;08 as .pptx files</span></a>
+    <a class="card" href="day1/"><b>Day 1 source material</b><span>Hour 1&ndash;7 decks, Prometheus and PromQL decks, LLM implementation, helper scripts</span></a>
+  </div>
+
+  <h2>What is in this repository</h2>
+  <ul>
+    <li><code>lab/</code> &mdash; the guided lab pages (mirror of the local landing site)</li>
+    <li><code>portal/</code> &mdash; the class portal page and its nginx config</li>
+    <li><code>decks/</code> &mdash; exported presentation decks, workbook and instructor guide</li>
+    <li><code>day1/</code> &mdash; Day 1 source decks and lab scripts</li>
+  </ul>
+  <div class="note">The OpenTelemetry Astronomy Shop demo installation itself is intentionally <b>not</b> included. Students install it (or use the class machine) separately.</div>
+</div>
+</body>
+</html>

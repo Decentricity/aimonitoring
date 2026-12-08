@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exercise 7 — AI-assisted root cause analysis</title>
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<div class="topbar">
+  <a href="index.html">← Lab home</a>
+  <nav>
+    <a href="ex1-promql-cli.html">Exercise 1 · PromQL</a>
+    <a href="ex2-ai-api.html">Exercise 2 · AI API</a>
+    <a href="ex4-openai-rag.html">Exercise 4 · Files &amp; RAG</a>
+    <a href="ex5-log-analysis.html">Exercise 5 · Logs</a>
+    <a href="ex6-alerting.html">Exercise 6 · Alerting</a>
+    <a href="ex7-rca.html" class="active">Exercise 7 · RCA</a>
+  </nav>
+</div>
+
+<main class="wrap">
+<header class="hero">
+  <p class="eyebrow">Exercise 7 &middot; 60&ndash;90 minutes &middot; advanced</p>
+  <h1>AI-assisted root cause analysis</h1>
+  <p class="lead">One controlled payment failure, three signals, and a decision record. You will establish a baseline, inject the failure, collect evidence from Prometheus, Jaeger and OpenSearch, and hand the evidence to an AI assistant under a strict contract: observed, inferred, missing.</p>
+</header>
+
+<section class="step">
+  <h2><span class="num">1</span> What you need</h2>
+  <ul>
+    <li>The Astronomy Shop demo running locally or on the network (ports <code class="inline">9090</code>, <code class="inline">16686</code>, <code class="inline">9200</code>).</li>
+    <li>Python 3.9+ and an AI chat tool (Exercise 2).</li>
+    <li>Access to the feature flag UI, <code class="inline">http://HOST:4000/</code>, or the <code class="inline">astronomy-demo</code> command if you are on the demo machine.</li>
+  </ul>
+</section>
+
+<section class="step">
+  <h2><span class="num">2</span> Establish a baseline, then inject the failure</h2>
+  <ol>
+    <li>Set <code class="inline">paymentFailure</code> to <code class="inline">off</code> in the flag UI (or run <code class="inline">astronomy-demo payment off</code>).</li>
+    <li>Open the shop, add an item, and complete a checkout. Note the time and keep this <b>successful</b> trace available in Jaeger.</li>
+    <li>Set <code class="inline">paymentFailure</code> to <code class="inline">100%</code> (or <code class="inline">astronomy-demo payment '100%'</code>).</li>
+    <li>Check out again. It fails with a payment error. Note the time.</li>
+  </ol>
+  <p>Record the scope before investigating: change time, affected operation (<code class="inline">checkout PlaceOrder</code>), the services involved, and your comparison window (for example "15 minutes before vs 15 minutes after").</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">3</span> State the hypotheses before looking</h2>
+  <p>Write them down now, with what would <b>contradict</b> each one:</p>
+  <table>
+    <tr><th>Hypothesis</th><th>If true, expect</th><th>If false, expect</th></tr>
+    <tr><td>Payment rejects the charge</td><td>A payment <code class="inline">charge</code> span with an error, and a payment error log. The call reached the service.</td><td>No server-side payment span or log.</td></tr>
+    <tr><td>Payment is unreachable</td><td>Client transport/connectivity errors, no proved server-side charge execution.</td><td>Server-side spans and application error messages.</td></tr>
+    <tr><td>Frontend-only issue</td><td>A failed user workflow without matching checkout or payment evidence for that request.</td><td>Checkout and payment spans for the same trace.</td></tr>
+  </table>
+</section>
+
+<section class="step">
+  <h2><span class="num">4</span> Script A &mdash; collect evidence from three signals</h2>
+  <p>This script gathers metrics, error spans, and payment logs, links them by trace ID, and scores the three hypotheses. Save it as <code class="inline">collect_evidence.py</code>:</p>
+
+  <div class="code" data-lang="python"><pre><code>#!/usr/bin/env python3
+"""Lab 7a - collect evidence for one checkout failure from three signals.
+
+CHANGE THESE CONSTANTS TO MATCH YOUR TRAINING ENVIRONMENT:
+
+  PROMETHEUS_URL   http://localhost:9090
+  JAEGER_UI_URL    http://localhost:16686
+  OPENSEARCH_URL   http://localhost:9200
+
+If the demo runs on the class machine, replace localhost with its IP.
+If your docker-compose maps different host ports, use those instead.
+Writes evidence.json next to this script.
+"""
+import json
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+PROMETHEUS_URL = "http://localhost:9090"  # CHANGE ME
+JAEGER_UI_URL = "http://localhost:16686"  # CHANGE ME
+OPENSEARCH_URL = "http://localhost:9200"  # CHANGE ME
+LOOKBACK_MINUTES = 30
+
+CHECKOUT_FAILURE_RATIO = (
+    "sum(rate(rpc_server_duration_milliseconds_count{rpc_service=\"oteldemo.CheckoutService\", "
+    "rpc_method=\"PlaceOrder\", rpc_grpc_status_code!=\"0\"}[5m])) / "
+    "sum(rate(rpc_server_duration_milliseconds_count{rpc_service=\"oteldemo.CheckoutService\", "
+    "rpc_method=\"PlaceOrder\"}[5m]))"
+)
+FRONTEND_422_RATIO = (
+    "sum(rate(http_server_request_duration_seconds_count{service_name=\"frontend\", "
+    "http_response_status_code=\"422\"}[5m])) / "
+    "sum(rate(http_server_request_duration_seconds_count{service_name=\"frontend\"}[5m]))"
+)
+
+
+def read_json(url, payload=None):
+    data = None if payload is None else json.dumps(payload).encode()
+    request = urllib.request.Request(
+        url, data=data, headers={"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return json.load(response)
+
+
+def prometheus(expression):
+    url = PROMETHEUS_URL.rstrip("/") + "/api/v1/query?" + urllib.parse.urlencode(
+        {"query": expression}
+    )
+    payload = read_json(url)
+    if payload.get("status") != "success":
+        raise RuntimeError(payload)
+    return [
+        {"labels": row["metric"], "value": row["value"][1]}
+        for row in payload["data"]["result"]
+    ]
+
+
+def iso_time(nanos):
+    if not nanos:
+        return None
+    moment = datetime.fromtimestamp(int(nanos) / 1e9, timezone.utc)
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def jaeger_traces(service, start, end, limit=20):
+    params = urllib.parse.urlencode(
+        {
+            "query.serviceName": service,
+            "query.startTimeMin": start.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "query.startTimeMax": end.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "query.numTraces": limit,
+        }
+    )
+    payload = read_json(JAEGER_UI_URL.rstrip("/") + "/jaeger/ui/api/v3/traces?" + params)
+    spans = []
+    for resource_span in payload.get("result", {}).get("resourceSpans", []):
+        attributes = {
+            item["key"]: list(item["value"].values())[0]
+            for item in resource_span.get("resource", {}).get("attributes", [])
+        }
+        service_name = attributes.get("service.name", "unknown")
+        for scope_span in resource_span.get("scopeSpans", []):
+            for span in scope_span.get("spans", []):
+                status = span.get("status", {})
+                spans.append(
+                    {
+                        "trace": span.get("traceId"),
+                        "span": span.get("spanId"),
+                        "parent": span.get("parentSpanId"),
+                        "service": service_name,
+                        "name": span.get("name"),
+                        "start": iso_time(span.get("startTimeUnixNano")),
+                        "error": status.get("code") in ("STATUS_CODE_ERROR", 2),
+                        "status": status.get("message", ""),
+                    }
+                )
+    return spans
+
+
+def opensearch_logs(text, start, end, size=50):
+    body = {
+        "size": size,
+        "sort": [{"@timestamp": "desc"}],
+        "query": {
+            "bool": {
+                "must": [{"query_string": {"query": text}}],
+                "filter": [
+                    {
+                        "range": {
+                            "@timestamp": {
+                                "gte": start.isoformat(),
+                                "lte": end.isoformat(),
+                            }
+                        }
+                    }
+                ],
+            }
+        },
+    }
+    url = OPENSEARCH_URL.rstrip("/") + "/otel-logs-*/_search?ignore_unavailable=true"
+    payload = read_json(url, body)
+    logs = []
+    for hit in payload["hits"]["hits"]:
+        source = hit["_source"]
+        logs.append(
+            {
+                "id": hit["_index"] + "/" + hit["_id"],
+                "time": source.get("@timestamp"),
+                "service": source.get("resource", {}).get("service.name"),
+                "level": source.get("severity", {}).get("text"),
+                "message": source.get("body"),
+                "detail": source.get("attributes", {}).get("details"),
+                "trace": source.get("traceId") or None,
+            }
+        )
+    return logs
+
+
+def classify(spans, logs, linked):
+    payment_errors = [s for s in spans if s["service"] == "payment" and s["error"]]
+    checkout_errors = [s for s in spans if s["service"] == "checkout" and s["error"]]
+    payment_logs = [l for l in logs if l["service"] == "payment"]
+    return [
+        {
+            "hypothesis": "Payment rejects the charge",
+            "required": "payment charge span errors AND payment error log",
+            "observed": {
+                "payment_error_spans": len(payment_errors),
+                "payment_error_logs": len(payment_logs),
+                "linked_traces": sorted(linked),
+            },
+            "verdict": "SUPPORTED" if payment_errors and payment_logs else "undecided",
+        },
+        {
+            "hypothesis": "Payment is unreachable",
+            "required": "client transport errors, no server-side charge execution",
+            "observed": {
+                "payment_error_spans": len(payment_errors),
+                "server_side_message": payment_errors[0]["status"][:120]
+                if payment_errors
+                else None,
+            },
+            "verdict": "CONTRADICTED" if payment_errors else "undecided",
+        },
+        {
+            "hypothesis": "Frontend-only problem",
+            "required": "failed workflow without matching checkout/payment evidence",
+            "observed": {
+                "checkout_error_spans": len(checkout_errors),
+                "payment_error_spans": len(payment_errors),
+            },
+            "verdict": "CONTRADICTED"
+            if (checkout_errors or payment_errors)
+            else "undecided",
+        },
+    ]
+
+
+if __name__ == "__main__":
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(minutes=LOOKBACK_MINUTES)
+
+    metrics = {
+        "checkout_failure_ratio": prometheus(CHECKOUT_FAILURE_RATIO),
+        "frontend_422_ratio": prometheus(FRONTEND_422_RATIO),
+    }
+    spans = jaeger_traces("payment", start, end) + jaeger_traces("checkout", start, end)
+    logs = opensearch_logs('body:"Payment request failed"', start, end)
+    span_traces = {span["trace"] for span in spans}
+    log_traces = {log["trace"] for log in logs if log["trace"]}
+    linked = span_traces.intersection(log_traces)
+
+    evidence = {
+        "window": {"start": start.isoformat(), "end": end.isoformat()},
+        "metrics": metrics,
+        "spans": spans,
+        "logs": logs,
+        "linked_traces": sorted(linked),
+        "hypotheses": classify(spans, logs, linked),
+    }
+    with open("evidence.json", "w", encoding="utf-8") as handle:
+        json.dump(evidence, handle, indent=2)
+
+    print("Window:", evidence["window"]["start"], "->", evidence["window"]["end"])
+    print("\n== Metrics (source: Prometheus)")
+    for name, series in metrics.items():
+        for row in series[:3]:
+            print("  ", name, "=", row["value"], row["labels"])
+        if not series:
+            print("  ", name, "= no data")
+    print("\n== Error spans (source: Jaeger, id = trace/span)")
+    for span in [s for s in spans if s["error"]][:8]:
+        print("  ", span["trace"] + "/" + span["span"], span["service"], span["name"],
+              "-", span["status"][:110])
+    print("\n== Payment error logs (source: OpenSearch, id = index/doc)")
+    for log in [l for l in logs if l["service"] == "payment"][:5]:
+        print("  ", log["id"], log["time"], "-", log["message"], "| trace:", log["trace"])
+    print("\n== Linked trace IDs:", ", ".join(sorted(linked)) or "none")
+    print("\n== Hypotheses")
+    for item in evidence["hypotheses"]:
+        print("  ", item["verdict"].ljust(12), item["hypothesis"])
+</code></pre></div>
+
+  <div class="code" data-lang="bash"><pre><code>mkdir -p ~/rca-lab
+cd ~/rca-lab
+python3 collect_evidence.py</code></pre></div>
+
+  <div class="expected"><pre><code>Window: 2026-12-08T01:30:00+00:00 -> 2026-12-08T02:00:00+00:00
+
+== Metrics (source: Prometheus)
+   checkout_failure_ratio = 1 {'__name__': ...}
+== Error spans (source: Jaeger, id = trace/span)
+   a06cc5.../fdf3d8... payment charge - Payment request failed. Invalid token.
+== Payment error logs (source: OpenSearch, id = index/doc)
+   otel-logs-2026-12-08/IiCTU6IBIOirBAPHGDml 2026-12-08T02:54:38Z - Checkout payment declined | trace: a06cc5...
+
+== Linked trace IDs: a06cc5571e06883122e443bc05dfed15
+
+== Hypotheses
+   SUPPORTED    Payment rejects the charge
+   CONTRADICTED Payment is unreachable
+   CONTRADICTED Frontend-only problem</code></pre></div>
+
+  <p class="warn">If a section is empty, the window may not contain your checkout, or the demo may have restarted (Jaeger keeps traces in memory). Repeat the checkout and rerun.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">5</span> Verify every observation by hand</h2>
+  <p>The script is a claim generator, not the truth. Open each cited source and confirm it:</p>
+  <ul>
+    <li><b>Metrics</b> &mdash; paste the ratio into the Prometheus UI (<code class="inline">http://HOST:9090</code>) and compare the value with the script output.</li>
+    <li><b>Traces</b> &mdash; in Jaeger (<code class="inline">http://HOST:16686/jaeger/ui/</code>) search the trace ID. Find the errored <code class="inline">charge</code> span, read its status, and follow the parents up through checkout and frontend.</li>
+    <li><b>Logs</b> &mdash; in Grafana Explore (OpenSearch) search the log ID or the message text. Compare the log timestamp with the span timestamp: which came first?</li>
+    <li><b>Cross-link</b> &mdash; does the trace ID in the log match the trace ID in Jaeger? If not, the link is only temporal.</li>
+  </ul>
+  <p>Distinguish what is <b>observed</b> (a span error, a log line, a metric value), what is <b>inferred</b> (the cause), and what is <b>missing</b> (sampling, dropped logs, missing IDs).</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">6</span> Script B &mdash; give the AI an evidence contract</h2>
+  <p>The format of the answer should make verification faster. This script turns <code class="inline">evidence.json</code> into a prompt that demands Observed / Inferred / Missing:</p>
+
+  <div class="code" data-lang="python"><pre><code>#!/usr/bin/env python3
+"""Lab 7b - turn evidence.json into an RCA prompt with an evidence contract.
+
+Paste the printed prompt into your AI chat tool (Exercise 2).
+"""
+import json
+
+evidence = json.load(open("evidence.json", encoding="utf-8"))
+
+lines = [
+    "You are helping with an incident in the OpenTelemetry Astronomy Shop demo.",
+    "Question: where did the failed request first show evidence of trouble?",
+    "",
+    "Answer with this contract:",
+    "- Observed: each claim with value, time window, scope and a source ID",
+    "  (trace/span, log document, or query).",
+    "- Inferred: hypotheses in evidence order, with assumptions and what",
+    "  would contradict each one.",
+    "- Missing: absent signals or records, plus one specific next query.",
+    "",
+    "Evidence window: {} -> {}".format(
+        evidence["window"]["start"], evidence["window"]["end"]
+    ),
+    "",
+    "Metrics:",
+]
+for name, series in evidence["metrics"].items():
+    for row in series[:5]:
+        lines.append("- {} = {} labels={}".format(name, row["value"], json.dumps(row["labels"])))
+lines.append("")
+lines.append("Error spans (id = trace/span):")
+for span in evidence["spans"]:
+    if span["error"]:
+        lines.append(
+            "- {}/{} {} {} at {}: {}".format(
+                span["trace"], span["span"], span["service"], span["name"],
+                span["start"], span["status"][:200]
+            )
+        )
+lines.append("")
+lines.append("Payment logs (id = index/doc):")
+for log in evidence["logs"]:
+    if log["service"] == "payment":
+        lines.append(
+            "- {} {} {}: {} | detail: {}".format(
+                log["id"], log["time"], log["level"], log["message"],
+                (log["detail"] or "")[:160]
+            )
+        )
+lines.append("")
+lines.append(
+    "Linked trace IDs (in both spans and logs): "
+    + (", ".join(evidence["linked_traces"]) or "none")
+)
+lines.append("")
+lines.append(
+    "Finish with a decision table: hypothesis | required observation | "
+    "observed | unknown | next check."
+)
+print("\n".join(lines))
+</code></pre></div>
+
+  <div class="code" data-lang="bash"><pre><code>python3 build_rca_prompt.py</code></pre></div>
+
+  <p>Paste the output into your AI tool. Then check the answer:</p>
+  <ul>
+    <li>Every <b>Observed</b> claim cites a source ID that exists in <code class="inline">evidence.json</code>.</li>
+    <li>Every <b>Inferred</b> hypothesis says what would contradict it.</li>
+    <li><b>Missing</b> names a real gap and one concrete next query.</li>
+    <li>No claim about the checkout outcome goes beyond what the records show.</li>
+  </ul>
+</section>
+
+<section class="step">
+  <h2><span class="num">7</span> Make the decision explicit (JEV)</h2>
+  <p>For each hypothesis record the decision table by hand, or ask the AI to fill it and then check every cell:</p>
+  <table>
+    <tr><th>Hypothesis</th><th>Required observation</th><th>Observed</th><th>Unknown</th><th>Next check</th></tr>
+    <tr><td>Payment rejects</td><td>charge span error + payment log</td><td></td><td></td><td></td></tr>
+    <tr><td>Payment unreachable</td><td>transport error, no server span</td><td></td><td></td><td></td></tr>
+    <tr><td>Frontend only</td><td>no checkout/payment spans</td><td></td><td></td><td></td></tr>
+  </table>
+  <p>If a payment span and a matching error record establish that the charge executed, reject "unreachable" in favour of "rejected".</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">8</span> Verify recovery and write the handoff</h2>
+  <ol>
+    <li>Set <code class="inline">paymentFailure</code> back to <code class="inline">off</code>.</li>
+    <li>Check out again. Compare with your baseline trace.</li>
+    <li>Write a short handoff packet:
+      <ul>
+        <li><b>Finding</b> &mdash; the customer symptom, the first failed operation, and two supporting source IDs.</li>
+        <li><b>Recovery</b> &mdash; when the flag was reset, and the successful checkout after it.</li>
+        <li><b>Gap</b> &mdash; one piece of evidence that was missing and why.</li>
+        <li><b>Next check</b> &mdash; one query you would run in production.</li>
+      </ul>
+    </li>
+  </ol>
+</section>
+
+<section class="step">
+  <h2>Challenges</h2>
+  <details>
+    <summary>1. Break the link</summary>
+    <p>Narrow <code class="inline">LOOKBACK_MINUTES</code> until logs and spans no longer overlap, so <code class="inline">linked_traces</code> is empty. Which hypotheses become undecided? What would you do next in a real incident?</p>
+  </details>
+  <details>
+    <summary>2. Test a competing explanation</summary>
+    <p>With the failure flag off, collect evidence again. How do the hypothesis verdicts change? Is the classifier ever wrong because of leftover error logs from an earlier window?</p>
+  </details>
+  <details>
+    <summary>3. Ask for a contradicting check</summary>
+    <p>Add to the prompt: "For each hypothesis give the cheapest check that could rule it out." Run the cheapest one and update the decision table.</p>
+  </details>
+  <details>
+    <summary>4. Compare two AI workflows</summary>
+    <p>Give the same question to two different tools (for example your chat tool and the Codex CLI from Exercise 2). Compare citations, unsupported claims, and missing-evidence honesty.</p>
+  </details>
+  <details>
+    <summary>5. Sampling limits</summary>
+    <p>Opensearch keeps logs for the whole window, but Jaeger keeps traces in memory. Find one claim you cannot verify because of that difference and say so in the handoff.</p>
+  </details>
+</section>
+
+<section class="step">
+  <h2>Troubleshooting</h2>
+  <table>
+    <tr><th>Symptom</th><th>What to check</th></tr>
+    <tr><td>Empty span section</td><td>No traces in the window, or Jaeger restarted. Do a new checkout and rerun. Confirm the Jaeger host port with <code class="inline">docker port jaeger 16686/tcp</code>.</td></tr>
+    <tr><td>Empty log section</td><td>Search text mismatch or wrong window. Try <code class="inline">body:payment</code> in Grafana Explore to see what matches.</td></tr>
+    <tr><td>Ratio is <code class="inline">no data</code></td><td>No checkout traffic in the window. Check out in the shop.</td></tr>
+    <tr><td><code class="inline">URLError</code> for one backend</td><td>Only that service address is wrong. Each backend has its own URL constant.</td></tr>
+    <tr><td>Trace ID in logs does not exist in Jaeger</td><td>Sampling or memory limits. The link is temporal only &mdash; say so.</td></tr>
+  </table>
+</section>
+
+<div class="next">
+  <a href="ex6-alerting.html"><small>Back to</small><b>Exercise 6 — Alerting and signal quality</b></a>
+  <a href="index.html"><small>Return to</small><b>Lab home</b></a>
+</div>
+</main>
+
+<script src="lab.js"></script>
+</body>
+</html>

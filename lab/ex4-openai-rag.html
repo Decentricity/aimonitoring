@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exercise 4 — Give an AI model your datasets</title>
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<div class="topbar">
+  <a href="index.html">← Lab home</a>
+  <nav>
+    <a href="ex1-promql-cli.html">Exercise 1 · PromQL</a>
+    <a href="ex2-ai-api.html">Exercise 2 · AI API</a>
+    <a href="ex4-openai-rag.html" class="active">Exercise 4 · Files &amp; RAG</a>
+    <a href="ex5-log-analysis.html">Exercise 5 · Logs</a>
+    <a href="ex6-alerting.html">Exercise 6 · Alerting</a>
+    <a href="ex7-rca.html">Exercise 7 · RCA</a>
+  </nav>
+</div>
+
+<main class="wrap">
+<header class="hero">
+  <p class="eyebrow">Exercise 4 &middot; 45&ndash;60 minutes &middot; intermediate</p>
+  <h1>Give an AI model your datasets</h1>
+  <p class="lead">Ask an AI model to write PromQL, then run it against the Astronomy Shop demo. You do this three times with three small scripts: no context, the full file as context, and vector retrieval (RAG). Comparing the three shows what each approach changes.</p>
+</header>
+
+<section class="step">
+  <h2><span class="num">1</span> What you need</h2>
+  <ul>
+    <li>An <a href="https://platform.openai.com/">OpenAI platform</a> account with a small amount of credits (a few cents is enough).</li>
+    <li>Python 3.9+ from Exercise 2 and the <code class="inline">openai</code> package (installed in step 4).</li>
+    <li>The Astronomy Shop demo running locally or reachable on the network, because every script runs the PromQL it gets from the model against Prometheus.</li>
+  </ul>
+</section>
+
+<section class="step">
+  <h2><span class="num">2</span> Get the example datasets</h2>
+  <p>These files describe the demo. They are ordinary text documents, which is exactly what you want to upload: readable, well structured, and small enough to inspect by hand.</p>
+  <table>
+    <tr><th>File</th><th>What it contains</th></tr>
+    <tr><td><a href="data/astronomy-architecture.md">astronomy-architecture.md</a></td><td>The architecture of the demo: every container, its role, its port, and how requests and telemetry flow between them.</td></tr>
+    <tr><td><a href="data/metric-catalog.txt">metric-catalog.txt</a></td><td>A catalog of the Prometheus metrics from Exercise 1: name, type, meaning, and an example query each.</td></tr>
+    <tr><td><a href="data/synthetic-incidents.jsonl">synthetic-incidents.jsonl</a></td><td>36 <b>synthetic</b> incident reports (one JSON object per line) with service, severity, symptom, likely cause, and resolution.</td></tr>
+    <tr><td><a href="data/snapshot_metrics.py">snapshot_metrics.py</a></td><td>A helper that saves a live metrics snapshot from your demo as JSON (step 9).</td></tr>
+  </table>
+
+  <div class="os">
+    <div class="card">
+      <h4>Linux &amp; macOS</h4>
+      <div class="code" data-lang="bash"><pre><code>mkdir -p ~/openai-lab/data
+cd ~/openai-lab
+for f in astronomy-architecture.md metric-catalog.txt synthetic-incidents.jsonl snapshot_metrics.py; do
+  curl -s -o "data/$f" "http://$DEMO_HOST/lab/data/$f"
+done
+ls -l data</code></pre></div>
+      <p style="font-size:12.5px;color:var(--muted)">Set <code class="inline">DEMO_HOST</code> to the class machine address, or <code class="inline">localhost</code> if the demo runs here. You can also click the links above and save the files into <code class="inline">data/</code>.</p>
+    </div>
+    <div class="card">
+      <h4>Windows &middot; PowerShell</h4>
+      <div class="code" data-lang="powershell"><pre><code>mkdir $HOME\openai-lab\data -Force
+cd $HOME\openai-lab
+foreach ($f in "astronomy-architecture.md","metric-catalog.txt","synthetic-incidents.jsonl","snapshot_metrics.py") {
+  curl.exe -s -o "data\$f" "http://$env:DEMO_HOST/lab/data/$f"
+}
+dir data</code></pre></div>
+    </div>
+  </div>
+
+  <h3>What makes a good dataset to upload</h3>
+  <ul>
+    <li><b>Self-contained facts.</b> Each sentence should make sense on its own, so a retrieved chunk is useful without its neighbours.</li>
+    <li><b>Consistent structure.</b> Headings, one topic per section, and the same fields in every record.</li>
+    <li><b>Explicit names.</b> Use the real container, service, and metric names so questions that mention them match.</li>
+    <li><b>Small and focused.</b> Curated files retrieve better than a dump of everything.</li>
+  </ul>
+  <p class="tip">Open the files in an editor and skim them. You should recognise the containers from the diagram on the class portal.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">3</span> Open platform.openai.com</h2>
+  <ol>
+    <li>Sign in at <a href="https://platform.openai.com/">platform.openai.com</a>.</li>
+    <li>Create or select a project (top-left project selector). A dedicated project keeps lab usage separate.</li>
+    <li>Check <b>Settings &rarr; Billing</b> for credits.</li>
+    <li>Go to <b>API keys &rarr; Create new secret key</b> and store it in the environment:</li>
+  </ol>
+  <div class="os">
+    <div class="card">
+      <h4>Linux &amp; macOS</h4>
+      <div class="code" data-lang="bash"><pre><code>export OPENAI_API_KEY="sk-..."</code></pre></div>
+    </div>
+    <div class="card">
+      <h4>Windows &middot; PowerShell</h4>
+      <div class="code" data-lang="powershell"><pre><code>$env:OPENAI_API_KEY = "sk-..."</code></pre></div>
+    </div>
+  </div>
+  <h3>Warm-up in the Playground</h3>
+  <p>Open <b>Playground</b> and try the prompt from the lecture slides:</p>
+  <div class="code" data-lang="text"><pre><code>Generate a PromQL query for the checkout error rate over 5 minutes.
+Available metrics: http_server_request_duration_seconds_count with labels
+service_name, http_route, http_response_status_code.
+Example: rate(http_server_request_duration_seconds_count{service_name="checkout", http_response_status_code=~"5.."}[5m])</code></pre></div>
+  <p>Then repeat it with the real metric names from Exercise 1 and one correct example. Compare validity, accuracy, and the token count shown in the conversation.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">4</span> Prepare the Python environment</h2>
+  <div class="os">
+    <div class="card">
+      <h4>Linux &amp; macOS</h4>
+      <div class="code" data-lang="bash"><pre><code>cd ~/openai-lab
+python3 -m venv .venv
+source .venv/bin/activate
+pip install --upgrade openai</code></pre></div>
+    </div>
+    <div class="card">
+      <h4>Windows &middot; PowerShell</h4>
+      <div class="code" data-lang="powershell"><pre><code>cd $HOME\openai-lab
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install --upgrade openai</code></pre></div>
+      <p style="font-size:12.5px;color:var(--muted)">If activation is blocked, run <code class="inline">Set-ExecutionPolicy -Scope Process Bypass</code> first.</p>
+    </div>
+  </div>
+  <p class="warn">Before running any script, open it and change <code class="inline">PROMETHEUS_URL</code> (and <code class="inline">MODEL</code> if needed) to match the training environment. Each script repeats this reminder in its comments.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">5</span> Script A &mdash; no context (zero-shot)</h2>
+  <p>The model sees only your question. It has to guess the metric names. Save this as <code class="inline">ask_zero_shot.py</code>:</p>
+
+  <div class="code" data-lang="python"><pre><code>#!/usr/bin/env python3
+"""Lab 4a - zero-shot: ask the model for PromQL, then run it.
+
+CHANGE THESE CONSTANTS TO MATCH YOUR TRAINING ENVIRONMENT:
+
+  PROMETHEUS_URL
+      The Prometheus server of the Astronomy Shop demo.
+      - demo on this machine:      http://localhost:9090
+      - demo on the class machine: http://CLASS_MACHINE_IP:9090
+      - custom docker port:        whatever host port maps to 9090
+        (for example http://localhost:19090)
+
+  MODEL
+      A model available in your OpenAI project.
+"""
+import json
+import re
+import urllib.parse
+import urllib.request
+
+from openai import OpenAI
+
+PROMETHEUS_URL = "http://localhost:9090"  # CHANGE ME
+MODEL = "gpt-6.2-astra"                   # CHANGE ME if needed
+
+client = OpenAI()
+
+
+def ask_model(question):
+    prompt = (
+        "You are helping with the OpenTelemetry Astronomy Shop demo. "
+        "Return exactly one PromQL expression and nothing else: "
+        "no explanation, no markdown. The question is: " + question
+    )
+    response = client.responses.create(
+        model=MODEL,
+        input=[{"role": "user", "content": [{"type": "input_text", "text": prompt}]}],
+    )
+    return response.output_text
+
+
+def extract_promql(answer):
+    """Strip markdown fences in case the model adds them anyway."""
+    block = re.search(r"```(?:promql)?\s*(.*?)```", answer, re.S)
+    text = block.group(1) if block else answer
+    for line in text.splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            return line
+    return text.strip()
+
+
+def run_promql(expression):
+    url = PROMETHEUS_URL.rstrip("/") + "/api/v1/query?" + urllib.parse.urlencode(
+        {"query": expression}
+    )
+    with urllib.request.urlopen(url, timeout=15) as response:
+        payload = json.load(response)
+    if payload.get("status") != "success":
+        raise RuntimeError(payload)
+    return payload["data"]["result"]
+
+
+if __name__ == "__main__":
+    question = input("Question: ").strip() or "What is the request rate per service over 5 minutes?"
+    answer = ask_model(question)
+    promql = extract_promql(answer)
+    print("\nModel answer:\n" + answer.strip())
+    print("\nPromQL used:\n" + promql)
+    print("\nPrometheus result (first 10 series):")
+    for series in run_promql(promql)[:10]:
+        name = series["metric"].get("service_name") or series["metric"].get("__name__", "")
+        print("  ", name, series["value"][1])
+</code></pre></div>
+
+  <div class="code" data-lang="bash"><pre><code>python3 ask_zero_shot.py
+Question: What is the request rate per service over 5 minutes?</code></pre></div>
+  <div class="expected"><pre><code>Model answer:
+rate(http_server_request_duration_seconds_count[5m])
+
+PromQL used:
+rate(http_server_request_duration_seconds_count[5m])
+
+Prometheus result (first 10 series):
+   ad 0.35
+   cart 1.2</code></pre></div>
+  <p>Watch for two failure modes: the model invents a metric name that does not exist, or the query returns nothing. The next scripts give it better context.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">6</span> Script B &mdash; the full file as context</h2>
+  <p>The metric catalog is uploaded once and attached to the question as <code class="inline">input_file</code>. The model receives the entire file text with every request. Save this as <code class="inline">ask_file_context.py</code>:</p>
+
+  <div class="code" data-lang="python"><pre><code>#!/usr/bin/env python3
+"""Lab 4b - file context: attach the metric catalog to the question.
+
+CHANGE THESE CONSTANTS TO MATCH YOUR TRAINING ENVIRONMENT:
+
+  PROMETHEUS_URL
+      The Prometheus server of the Astronomy Shop demo.
+      - demo on this machine:      http://localhost:9090
+      - demo on the class machine: http://CLASS_MACHINE_IP:9090
+      - custom docker port:        whatever host port maps to 9090
+        (for example http://localhost:19090)
+
+  MODEL
+      A model available in your OpenAI project.
+"""
+import json
+import re
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from openai import OpenAI
+
+PROMETHEUS_URL = "http://localhost:9090"  # CHANGE ME
+MODEL = "gpt-6.2-astra"                   # CHANGE ME if needed
+CATALOG = Path("data/metric-catalog.txt")
+ID_CACHE = Path(".file_ids.json")
+
+client = OpenAI()
+
+
+def catalog_file_id():
+    """Upload the catalog only once and remember its file ID."""
+    if ID_CACHE.exists():
+        return json.loads(ID_CACHE.read_text())[str(CATALOG)]
+    with open(CATALOG, "rb") as handle:
+        uploaded = client.files.create(file=handle, purpose="user_data")
+    ID_CACHE.write_text(json.dumps({str(CATALOG): uploaded.id}))
+    print("Uploaded", CATALOG, "as", uploaded.id)
+    return uploaded.id
+
+
+def ask_model(question, file_id):
+    prompt = (
+        "Use the attached metric catalog to answer. "
+        "Return exactly one PromQL expression and nothing else: "
+        "no explanation, no markdown. The question is: " + question
+    )
+    response = client.responses.create(
+        model=MODEL,
+        input=[
+            {
+                "role": "user",
+                "content": [
+                    {"type": "input_text", "text": prompt},
+                    {"type": "input_file", "file_id": file_id},
+                ],
+            }
+        ],
+    )
+    return response.output_text
+
+
+def extract_promql(answer):
+    block = re.search(r"```(?:promql)?\s*(.*?)```", answer, re.S)
+    text = block.group(1) if block else answer
+    for line in text.splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            return line
+    return text.strip()
+
+
+def run_promql(expression):
+    url = PROMETHEUS_URL.rstrip("/") + "/api/v1/query?" + urllib.parse.urlencode(
+        {"query": expression}
+    )
+    with urllib.request.urlopen(url, timeout=15) as response:
+        payload = json.load(response)
+    if payload.get("status") != "success":
+        raise RuntimeError(payload)
+    return payload["data"]["result"]
+
+
+if __name__ == "__main__":
+    question = input("Question: ").strip() or "Which metrics show HTTP errors?"
+    answer = ask_model(question, catalog_file_id())
+    promql = extract_promql(answer)
+    print("\nModel answer:\n" + answer.strip())
+    print("\nPromQL used:\n" + promql)
+    print("\nPrometheus result (first 10 series):")
+    for series in run_promql(promql)[:10]:
+        name = series["metric"].get("service_name") or series["metric"].get("__name__", "")
+        print("  ", name, series["value"][1])
+</code></pre></div>
+
+  <p>Run it with a question that needs real metric names:</p>
+  <div class="code" data-lang="bash"><pre><code>python3 ask_file_context.py
+Question: Which metric counts gRPC calls per service, and what is the call rate?</code></pre></div>
+
+  <p>What changed compared with script A:</p>
+  <ul>
+    <li>The model now sees the <b>whole catalog</b>, so it can copy exact metric names and labels.</li>
+    <li>Every request pays for the entire file, even a question about one metric.</li>
+    <li>With a much larger knowledge base you would hit the context window limit.</li>
+  </ul>
+  <p>The same thing is possible in the browser: attach the file in the Playground and ask there.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">7</span> Script C &mdash; vector retrieval (RAG)</h2>
+  <p>All three documents are indexed once in a vector store. Each question retrieves only the most relevant chunks. Save this as <code class="inline">ask_vector_rag.py</code>:</p>
+
+  <div class="code" data-lang="python"><pre><code>#!/usr/bin/env python3
+"""Lab 4c - vector RAG: search an indexed vector store, then run the PromQL.
+
+CHANGE THESE CONSTANTS TO MATCH YOUR TRAINING ENVIRONMENT:
+
+  PROMETHEUS_URL
+      The Prometheus server of the Astronomy Shop demo.
+      - demo on this machine:      http://localhost:9090
+      - demo on the class machine: http://CLASS_MACHINE_IP:9090
+      - custom docker port:        whatever host port maps to 9090
+        (for example http://localhost:19090)
+
+  MODEL
+      A model available in your OpenAI project.
+"""
+import json
+import re
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from openai import OpenAI
+
+PROMETHEUS_URL = "http://localhost:9090"  # CHANGE ME
+MODEL = "gpt-6.2-astra"                   # CHANGE ME if needed
+FILES = [
+    Path("data/astronomy-architecture.md"),
+    Path("data/metric-catalog.txt"),
+    Path("data/synthetic-incidents.jsonl"),
+]
+STORE_ID_FILE = Path(".vector_store_id")
+
+client = OpenAI()
+
+
+def vector_store_id():
+    """Index the documents once, remember the store ID, reuse it later."""
+    if STORE_ID_FILE.exists():
+        return STORE_ID_FILE.read_text().strip()
+    store = client.vector_stores.create(name="astronomy-shop-lab")
+    file_ids = []
+    for path in FILES:
+        with open(path, "rb") as handle:
+            uploaded = client.files.create(file=handle, purpose="assistants")
+        file_ids.append(uploaded.id)
+        print("Uploaded", path)
+    print("Indexing", len(file_ids), "files (this can take a minute)...")
+    client.vector_stores.file_batches.create_and_poll(
+        vector_store_id=store.id, file_ids=file_ids
+    )
+    STORE_ID_FILE.write_text(store.id)
+    print("Vector store ready:", store.id)
+    return store.id
+
+
+def ask_model(question, store_id):
+    prompt = (
+        "Use file search over the attached knowledge base to answer. "
+        "Return exactly one PromQL expression and nothing else: "
+        "no explanation, no markdown. The question is: " + question
+    )
+    response = client.responses.create(
+        model=MODEL,
+        input=[{"role": "user", "content": [{"type": "input_text", "text": prompt}]}],
+        tools=[{"type": "file_search", "vector_store_ids": [store_id]}],
+    )
+    return response.output_text
+
+
+def extract_promql(answer):
+    block = re.search(r"```(?:promql)?\s*(.*?)```", answer, re.S)
+    text = block.group(1) if block else answer
+    for line in text.splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            return line
+    return text.strip()
+
+
+def run_promql(expression):
+    url = PROMETHEUS_URL.rstrip("/") + "/api/v1/query?" + urllib.parse.urlencode(
+        {"query": expression}
+    )
+    with urllib.request.urlopen(url, timeout=15) as response:
+        payload = json.load(response)
+    if payload.get("status") != "success":
+        raise RuntimeError(payload)
+    return payload["data"]["result"]
+
+
+if __name__ == "__main__":
+    question = input("Question: ").strip() or "Which metric shows container memory usage?"
+    answer = ask_model(question, vector_store_id())
+    promql = extract_promql(answer)
+    print("\nModel answer:\n" + answer.strip())
+    print("\nPromQL used:\n" + promql)
+    print("\nPrometheus result (first 10 series):")
+    for series in run_promql(promql)[:10]:
+        name = series["metric"].get("service_name") or series["metric"].get("__name__", "")
+        print("  ", name, series["value"][1])
+</code></pre></div>
+
+  <p>The first run uploads and indexes the files and takes about a minute. Later runs reuse the store ID saved in <code class="inline">.vector_store_id</code>:</p>
+  <div class="code" data-lang="bash"><pre><code>python3 ask_vector_rag.py
+Question: Which synthetic incidents involve the payment service?</code></pre></div>
+
+  <p>What changed compared with script B:</p>
+  <ul>
+    <li>The model gets a handful of <b>retrieved chunks</b>, not the whole corpus.</li>
+    <li>Cost per question stays flat as the knowledge base grows.</li>
+    <li>The answer is limited by retrieval: if the right chunk is not found, the answer is wrong even though the document exists.</li>
+  </ul>
+  <p>You can inspect the files and the vector store in the browser under <b>Storage</b> on platform.openai.com.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">8</span> Compare and contrast</h2>
+  <p>Ask the same three questions with all three scripts and fill in the table:</p>
+  <table>
+    <tr><th>Question</th><th>A zero-shot</th><th>B full file</th><th>C vector RAG</th></tr>
+    <tr><td>What is the request rate per service over 5 minutes?</td><td></td><td></td><td></td></tr>
+    <tr><td>Which metric counts gRPC calls, and what is the rate?</td><td></td><td></td><td></td></tr>
+    <tr><td>Which incidents involve payment?</td><td></td><td></td><td></td></tr>
+  </table>
+  <p>For each cell note: did the PromQL run without errors, did it return data, was it semantically correct, and how long did the script take?</p>
+
+  <table>
+    <tr><th>Aspect</th><th>A &mdash; zero-shot</th><th>B &mdash; full file</th><th>C &mdash; vector RAG</th></tr>
+    <tr><td>What the model sees</td><td>Only the question</td><td>The entire file</td><td>A few retrieved chunks</td></tr>
+    <tr><td>Setup effort</td><td>None</td><td>Upload one file</td><td>Index a store</td></tr>
+    <tr><td>Cost per question</td><td>Lowest</td><td>Grows with file size</td><td>Grows with retrieved chunks</td></tr>
+    <tr><td>Scales to many documents</td><td>No context at all</td><td>No &mdash; context window limit</td><td>Yes</td></tr>
+    <tr><td>Best for</td><td>Quick experiments</td><td>One small document read in full</td><td>A growing knowledge base</td></tr>
+    <tr><td>Main failure mode</td><td>Invented metric names</td><td>Cost, dilution</td><td>Retrieval misses a chunk</td></tr>
+  </table>
+
+  <p>Questions to discuss:</p>
+  <ul>
+    <li>Which script produced valid PromQL most often? Which produced the most <em>correct</em> PromQL?</li>
+    <li>Did script B ever answer something script C missed, or the other way around?</li>
+    <li>Ask a vague question ("something is slow, where do I look?"). Which approach still finds useful evidence?</li>
+    <li>What happens when a question needs facts spread across two documents?</li>
+  </ul>
+</section>
+
+<section class="step">
+  <h2><span class="num">9</span> Synthetic datasets and a live snapshot</h2>
+  <p><code class="inline">synthetic-incidents.jsonl</code> is already indexed by script C. It lets you practice without waiting for a real incident:</p>
+  <div class="code" data-lang="bash"><pre><code>python3 ask_vector_rag.py
+Question: Group the synthetic incidents by service and tell me which service has the worst severity mix.</code></pre></div>
+  <p>Notice that the second question needs several records at once. Retrieval must bring back enough chunks, which is a typical RAG limitation.</p>
+  <p>If your demo is running, capture real telemetry and add it to the knowledge base:</p>
+  <div class="os">
+    <div class="card">
+      <h4>Linux &amp; macOS</h4>
+      <div class="code" data-lang="bash"><pre><code>export DEMO_HOST=localhost   # or the class machine
+python3 snapshot_metrics.py --demo-host "$DEMO_HOST"</code></pre></div>
+    </div>
+    <div class="card">
+      <h4>Windows &middot; PowerShell</h4>
+      <div class="code" data-lang="powershell"><pre><code>$env:DEMO_HOST = "localhost"   # or the class machine
+py snapshot_metrics.py --demo-host $env:DEMO_HOST</code></pre></div>
+    </div>
+  </div>
+  <p>The helper writes <code class="inline">metrics-snapshot.json</code> (request rates, gRPC rates, memory, CPU, error responses). Add it to <code class="inline">FILES</code> in <code class="inline">ask_vector_rag.py</code>, delete <code class="inline">.vector_store_id</code> so the store is rebuilt, and ask:</p>
+  <div class="code" data-lang="bash"><pre><code>python3 ask_vector_rag.py
+Question: Which service has the highest request rate in the snapshot, and is any container close to its memory limit?</code></pre></div>
+  <p class="tip">Rebuilding the store re-uploads all files. For a single extra file it is fine; for many files, delete the old files in the platform UI instead.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">10</span> Challenges</h2>
+  <details>
+    <summary>1. Make script A fail</summary>
+    <p>Find a question where zero-shot produces a metric name that does not exist. Confirm with <code class="inline">/api/v1/label/__name__/values</code> from Exercise 1.</p>
+  </details>
+  <details>
+    <summary>2. Make script B expensive</summary>
+    <p>Add the architecture document to script B as a second <code class="inline">input_file</code>. Compare the token count in <code class="inline">response.usage</code> before and after. Does the answer improve?</p>
+  </details>
+  <details>
+    <summary>3. Make RAG miss</summary>
+    <p>Ask a question that needs an exact count across the whole JSONL file, such as "How many synthetic incidents are sev1?". Check the true answer with <code class="inline">grep -c '"sev1"' data/synthetic-incidents.jsonl</code>. Why is counting weak in RAG?</p>
+  </details>
+  <details>
+    <summary>4. Inspect the retrieval step</summary>
+    <p>Print the <code class="inline">file_search_call</code> results from the response, or call <code class="inline">client.vector_stores.search(vector_store_id=..., query=...)</code> directly. Do the retrieved chunks justify the answer?</p>
+  </details>
+  <details>
+    <summary>5. Cost estimate</summary>
+    <p>Using the token counts, estimate 1,000 questions per month for each script and compare with the current OpenAI prices.</p>
+  </details>
+</section>
+
+<section class="step">
+  <h2>Troubleshooting</h2>
+  <table>
+    <tr><th>Symptom</th><th>What to check</th></tr>
+    <tr><td><code class="inline">OpenAIError: The api_key client option must be set</code></td><td><code class="inline">OPENAI_API_KEY</code> is not set in this terminal. Repeat step 3; variables do not survive a new window.</td></tr>
+    <tr><td><code class="inline">Error code: 401</code></td><td>The key is wrong or revoked. Create a new one.</td></tr>
+    <tr><td><code class="inline">Error code: 429</code></td><td>Rate limit or no quota. Check the billing page.</td></tr>
+    <tr><td><code class="inline">Error code: 404</code> mentioning the model</td><td>Your project cannot use that model. Change <code class="inline">MODEL</code> in the script.</td></tr>
+    <tr><td><code class="inline">ModuleNotFoundError: openai</code></td><td>Activate the virtual environment and run <code class="inline">pip install openai</code>.</td></tr>
+    <tr><td><code class="inline">URLError: Connection refused</code> when running the PromQL</td><td><code class="inline">PROMETHEUS_URL</code> is wrong or the demo is not running. Verify with the readiness check from Exercise 1. Check the port if you use custom docker mappings.</td></tr>
+    <tr><td>Prometheus returns an empty result</td><td>The query is syntactically valid but matched nothing. Compare metric names with the catalog.</td></tr>
+    <tr><td>RAG answer says it could not find the information</td><td>Rephrase using words from the documents, or check that the files were indexed (Storage &rarr; Vector stores).</td></tr>
+    <tr><td>The vector store stays <code class="inline">in_progress</code></td><td>Indexing takes time. Wait a minute; if it failed, delete <code class="inline">.vector_store_id</code> and rerun.</td></tr>
+  </table>
+</section>
+
+<section class="step">
+  <h2>Clean up</h2>
+  <p>Delete the uploaded files and the vector store in <b>Storage</b> on platform.openai.com so you are not billed for storage, then remove the cached IDs:</p>
+  <div class="code" data-lang="bash"><pre><code>rm -f .file_ids.json .vector_store_id</code></pre></div>
+</section>
+
+<div class="next">
+  <a href="ex2-ai-api.html"><small>Back to</small><b>Exercise 2 — Ask an AI model</b></a>
+  <a href="ex5-log-analysis.html"><small>Continue with</small><b>Exercise 5 — Read logs with Python and an AI assistant →</b></a>
+</div>
+</main>
+
+<script src="lab.js"></script>
+</body>
+</html>

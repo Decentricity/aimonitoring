@@ -1,0 +1,119 @@
+[
+  {
+    "id": "A0",
+    "labels": {
+      "alertname": "CheckoutErrors",
+      "service": "checkout",
+      "severity": "critical",
+      "environment": "training"
+    },
+    "startsAt": "2026-01-15T09:10:00Z",
+    "annotations": {
+      "summary": "Checkout or dependency errors"
+    }
+  },
+  {
+    "id": "A1",
+    "labels": {
+      "alertname": "CheckoutErrors",
+      "service": "checkout",
+      "severity": "critical",
+      "environment": "training"
+    },
+    "startsAt": "2026-01-15T09:10:00Z",
+    "annotations": {
+      "summary": "Checkout or dependency errors"
+    }
+  },
+  {
+    "id": "A2",
+    "labels": {
+      "alertname": "CheckoutErrors",
+      "service": "checkout",
+      "severity": "critical",
+      "environment": "training"
+    },
+    "startsAt": "2026-01-15T09:10:00Z",
+    "annotations": {
+      "summary": "Checkout or dependency errors"
+    }
+  },
+  {
+    "id": "A3",
+    "labels": {
+      "alertname": "CheckoutErrors",
+      "service": "checkout",
+      "severity": "critical",
+      "environment": "training"
+    },
+    "startsAt": "2026-01-15T09:10:00Z",
+    "annotations": {
+      "summary": "Checkout or dependency errors"
+    }
+  },
+  {
+    "id": "A4",
+    "labels": {
+      "alertname": "CheckoutErrors",
+      "service": "checkout",
+      "severity": "critical",
+      "environment": "training"
+    },
+    "startsAt": "2026-01-15T09:10:00Z",
+    "annotations": {
+      "summary": "Checkout or dependency errors"
+    }
+  },
+  {
+    "id": "A5",
+    "labels": {
+      "alertname": "PaymentErrors",
+      "service": "payment",
+      "severity": "critical",
+      "environment": "training"
+    },
+    "startsAt": "2026-01-15T09:10:00Z",
+    "annotations": {
+      "summary": "Checkout or dependency errors"
+    }
+  },
+  {
+    "id": "A6",
+    "labels": {
+      "alertname": "PaymentErrors",
+      "service": "payment",
+      "severity": "critical",
+      "environment": "training"
+    },
+    "startsAt": "2026-01-15T09:10:00Z",
+    "annotations": {
+      "summary": "Checkout or dependency errors"
+    }
+  },
+  {
+    "id": "A7",
+    "labels": {
+      "alertname": "PaymentErrors",
+      "service": "payment",
+      "severity": "critical",
+      "environment": "training"
+    },
+    "startsAt": "2026-01-15T09:10:00Z",
+    "annotations": {
+      "summary": "Checkout or dependency errors"
+    }
+  },
+  {
+    "id": "A8",
+    "labels": {
+      "alertname": "RecommendationCache",
+      "service": "recommendation",
+      "severity": "critical",
+      "environment": "training"
+    },
+    "startsAt": "2026-01-15T09:10:00Z",
+    "annotations": {
+      "summary": "Recommendation cache unavailable"
+    }
+  }
+]

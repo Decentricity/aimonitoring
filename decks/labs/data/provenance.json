@@ -1,0 +1,15 @@
+{
+  "kind": "Synthetic educational fixtures, not a captured production or Astronomy Shop incident",
+  "seed": 41,
+  "time_zone": "UTC",
+  "incident_interval": "[2026-01-15T09:10:00Z,2026-01-15T09:20:00Z)",
+  "expected": {
+    "payment_error_rows": 40,
+    "incident_payment_requests": 100,
+    "incident_payment_error_fraction": 0.4,
+    "all_payment_requests": 300,
+    "unique_alert_fingerprints": 3,
+    "test_anomaly_points": 20
+  },
+  "otel_source_revision": "eae3e8691a3349dee133b8754ec9a47868769e98"
+}

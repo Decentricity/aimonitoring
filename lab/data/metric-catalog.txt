@@ -1,0 +1,20 @@
+# Metric catalog - OpenTelemetry Astronomy Shop demo
+# Format: metric_name | type | description | example PromQL
+# type: counter, gauge, histogram
+
+http_server_request_duration_seconds_count | counter | Number of completed HTTP server requests, split by service, route and status code. | sum by (service_name) (rate(http_server_request_duration_seconds_count[5m]))
+http_server_request_duration_seconds_sum | counter | Total time spent handling HTTP server requests, in seconds. Divide by _count for the average. | rate(http_server_request_duration_seconds_sum[5m]) / rate(http_server_request_duration_seconds_count[5m])
+http_server_request_duration_seconds_bucket | histogram | Histogram buckets of HTTP request durations. Use histogram_quantile for percentiles. | histogram_quantile(0.95, sum by (le, service_name) (rate(http_server_request_duration_seconds_bucket[5m])))
+http_server_request_body_size_bytes_count | counter | Number of HTTP requests measured for body size. | rate(http_server_request_body_size_bytes_count[5m])
+http_server_request_body_size_bytes_sum | counter | Total request body bytes. | rate(http_server_request_body_size_bytes_sum[5m])
+rpc_server_duration_milliseconds_count | counter | Number of completed gRPC server calls, by rpc_service, rpc_method and rpc_grpc_status_code. | sum by (service_name) (rate(rpc_server_duration_milliseconds_count[5m]))
+rpc_server_duration_milliseconds_sum | counter | Total gRPC server call duration, in milliseconds. | rate(rpc_server_duration_milliseconds_sum[5m]) / rate(rpc_server_duration_milliseconds_count[5m])
+rpc_server_duration_milliseconds_bucket | histogram | Histogram buckets for gRPC call duration. | histogram_quantile(0.95, sum by (le, service_name) (rate(rpc_server_duration_milliseconds_bucket[5m])))
+rpc_server_call_duration_seconds_count | counter | Number of gRPC calls as recorded by the span-metrics connector. | rate(rpc_server_call_duration_seconds_count[5m])
+container_cpu_utilization_ratio | gauge | CPU usage per container, as a ratio of one core (1.0 = one full core). | topk(5, container_cpu_utilization_ratio)
+container_cpu_usage_nanoseconds_total | counter | Cumulative container CPU time in nanoseconds. | rate(container_cpu_usage_nanoseconds_total[5m])
+container_memory_usage_total_bytes | gauge | Current memory usage per container, in bytes. | topk(5, container_memory_usage_total_bytes)
+container_memory_usage_limit_bytes | gauge | Memory limit per container, in bytes. | container_memory_usage_total_bytes / container_memory_usage_limit_bytes
+container_memory_percent_ratio | gauge | Memory usage as a fraction of the container limit. | container_memory_percent_ratio > 0.8
+container_blockio_io_service_bytes_recursive_total | counter | Block I/O bytes per container. | rate(container_blockio_io_service_bytes_recursive_total[5m])
+up | gauge | 1 if a scrape target is reachable, 0 otherwise. In this demo the only target is the ad service. | up
