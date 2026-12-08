@@ -1,9 +1,0 @@
-services:
-  alertmanager:
-    image: prom/alertmanager:v0.28.1
-    ports: ["127.0.0.1:9093:9093"]
-    volumes: ["./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro"]
-  receiver:
-    image: python:3.12-alpine
-    command: ["python", "-u", "/app/receiver.py"]
-    volumes: ["./receiver.py:/app/receiver.py:ro"]

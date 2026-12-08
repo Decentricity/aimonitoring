@@ -1,1 +1,0 @@
-case_id,mode,incident_start_utc,detected_utc,triage_complete_utc,recovery_verified_utc,notifications,wrong_merges,unsupported_claims,operator_corrections,model_latency_seconds,input_tokens,output_tokens,model_rate_source,cost_currency,cost_amount,notes
