@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Turn on the demo chatbot</title>
+<link rel="stylesheet" href="lab/lab.css">
+</head>
+<body>
+<div class="topbar">
+  <a href=".">← Class portal</a>
+  <nav>
+    <a href="lab/index.html">Guided labs</a>
+    <a href="install.html">Install the demo locally</a>
+  </nav>
+</div>
+
+<main class="wrap">
+<header class="hero">
+  <p class="eyebrow">Optional setup &middot; 5 minutes</p>
+  <h1>Turn on the demo chatbot</h1>
+  <p class="lead">The Astronomy Shop ships with an AI chatbot, but it is not part of the default stack. This page adds it &mdash; the chatbot container, its agent service, and the MCP service &mdash; to an already-running demo, locally or on the class machine.</p>
+</header>
+
+<section class="step">
+  <h2><span class="num">0</span> Before you start</h2>
+  <ul>
+    <li>The demo must already be running (see the <a href="install.html">local install page</a>, or use the trainer's machine on the class network).</li>
+    <li>No API key is needed by default: the agent replays recorded fixture replies (<code class="inline">USE_VCR=True</code>). Step 4 shows how to switch to a live LLM.</li>
+    <li>Your student-facing URL afterwards will be <code class="inline">http://HOST:8080/chatbot/</code>, where HOST is <code class="inline">localhost</code> for your own install or the trainer's IP on the class network.</li>
+  </ul>
+</section>
+
+<section class="step">
+  <h2><span class="num">1</span> Check whether it is already on</h2>
+  <div class="code" data-lang="bash"><pre><code>docker ps --format '{{.Names}}' | grep -E 'chatbot|agent' || echo "chatbot not running"</code></pre></div>
+  <p>If you are not on the demo machine, ask the trainer &mdash; or open <code class="inline">http://HOST:8080/chatbot/</code> and see if it loads.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">2</span> Add the agent overlay to your start command</h2>
+  <p>The chatbot, agent and mcp services live in <code class="inline">compose.agent.yaml</code> in the demo's <code class="inline">opentelemetry-demo</code> folder. Add that file to whatever Compose files you normally start with:</p>
+
+  <h3>On the class machine (astronomy-demo wrapper)</h3>
+  <p>Open the wrapper script and add <code class="inline">-f compose.agent.yaml</code> to the compose file list:</p>
+  <div class="code" data-lang="bash"><pre><code>nano ~/.local/bin/astronomy-demo</code></pre></div>
+  <div class="code" data-lang="diff"><pre><code>compose=(docker compose --parallel 3 --env-file .env --env-file .env.override
+  -f compose.yaml -f compose.observability.yaml -f compose.extras.yaml
+- -f compose.lan.yaml)
++ -f compose.agent.yaml -f compose.lan.yaml)</code></pre></div>
+
+  <h3>On your own install</h3>
+  <p>Append the overlay to your usual start command, for example:</p>
+  <div class="code" data-lang="bash"><pre><code>cd opentelemetry-demo
+docker compose -f compose.yaml -f compose.agent.yaml up -d --no-build</code></pre></div>
+  <p>If you normally use <code class="inline">make start</code>, just add <code class="inline">-f compose.agent.yaml</code> to the compose invocation inside the Makefile &mdash; or use the plain <code class="inline">docker compose</code> line above for this session.</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">3</span> Pin the chatbot port (optional, recommended)</h2>
+  <p>By default the chatbot gets a random host port, like the other microservices. To give it the stable port <code class="inline">7860</code>, add this service override to your local port-pinning file (on the class machine: <code class="inline">compose.lan.yaml</code>, loaded last):</p>
+  <div class="code" data-lang="yaml"><pre><code>  chatbot:
+    ports: !override
+      - "7860:7860"</code></pre></div>
+  <p>Students then reach it both through the proxy (<code class="inline">:8080/chatbot/</code>) and directly (<code class="inline">:7860/</code>).</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">4</span> Optional: use a live LLM instead of fixture replays</h2>
+  <p>By default the agent replays recorded responses (<code class="inline">USE_VCR=True</code>), so no key is required. To have it call a real OpenAI-compatible API, put these in <code class="inline">.env.override</code> next to the compose files and set <code class="inline">USE_VCR=False</code>:</p>
+  <div class="code" data-lang="bash"><pre><code>cat &gt;&gt; .env.override &lt;&lt;'EOF'
+USE_VCR=False
+API_KEY=sk-your-key-here
+LLM_BASE_URL=https://api.openai.com/v1
+LLM_MODEL=gpt-4o-mini
+EOF</code></pre></div>
+  <p class="warn">Treat the key like a password &mdash; never paste it into chat, screenshots, or shared documents. Groq and local Ollama work too: change <code class="inline">LLM_BASE_URL</code> and <code class="inline">LLM_MODEL</code> to match (Ollama: <code class="inline">http://host.docker.internal:11434/v1</code>).</p>
+</section>
+
+<section class="step">
+  <h2><span class="num">5</span> Restart and verify</h2>
+  <p>On the class machine, restart with the wrapper so the new services, ports and LAN address are picked up in one go:</p>
+  <div class="code" data-lang="bash"><pre><code>astronomy-demo start</code></pre></div>
+  <p>On your own install, rerun the compose command from step 2, then check that the new containers are healthy:</p>
+  <div class="code" data-lang="bash"><pre><code>docker compose ps | grep -E 'agent|chatbot|mcp'
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/chatbot/</code></pre></div>
+  <div class="expected"><pre><code>agent    ghcr.io/open-telemetry/demo:agent    Up (healthy)
+chatbot  ghcr.io/open-telemetry/demo:chatbot  Up
+200</code></pre></div>
+  <p>Open the chatbot:</p>
+  <table>
+    <tr><th>Path</th><th>URL</th></tr>
+    <tr><td>Through the shop proxy (always)</td><td><code class="inline">http://HOST:8080/chatbot/</code></td></tr>
+    <tr><td>Direct (with the port pin from step 3)</td><td><code class="inline">http://HOST:7860/</code></td></tr>
+  </table>
+</section>
+
+<section class="step">
+  <h2><span class="num">6</span> Turn it off again</h2>
+  <p>Remove <code class="inline">-f compose.agent.yaml</code> from your start command (and the port pin if you added one), then restart as in step 5. The chatbot, agent and mcp containers are removed; the rest of the demo is untouched.</p>
+</section>
+
+<section class="step">
+  <h2>Troubleshooting</h2>
+  <table>
+    <tr><th>Symptom</th><th>What to check</th></tr>
+    <tr><td><code class="inline">/chatbot/</code> returns 404 or 503</td><td>The frontend-proxy was started before the overlay was added. Recreate it: <code class="inline">docker compose ... up -d frontend-proxy</code> (or rerun the full start), so it picks up the chatbot cluster.</td></tr>
+    <tr><td>Chatbot container keeps restarting</td><td>Check its logs: <code class="inline">docker logs chatbot --tail 50</code>. Usually the agent is not healthy yet &mdash; wait a minute and check <code class="inline">docker compose ps</code>.</td></tr>
+    <tr><td>Page loads but the bot never replies</td><td>With <code class="inline">USE_VCR=True</code> only recorded questions get answers. Switch to a live LLM (step 4), or ask a question similar to the demo's shopping flows.</td></tr>
+    <tr><td>Port 7860 already in use</td><td>Another service grabbed it. Pick a different host port in step 3, or skip the pin &mdash; the <code class="inline">:8080/chatbot/</code> path always works.</td></tr>
+  </table>
+</section>
+
+<div class="next">
+  <a href="."><small>Back to</small><b>Class portal</b></a>
+  <a href="lab/index.html"><small>Continue with</small><b>Guided labs →</b></a>
+</div>
+</main>
+
+<script src="lab/lab.js"></script>
+</body>
+</html>
