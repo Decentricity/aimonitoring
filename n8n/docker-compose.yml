@@ -8,6 +8,8 @@ services:
     environment:
       - GENERIC_TIMEZONE=Asia/Jakarta
       - "NODES_EXCLUDE=[]"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - n8n_data:/home/node/.n8n
 

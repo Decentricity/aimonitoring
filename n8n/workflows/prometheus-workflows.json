@@ -1,0 +1,146 @@
+[
+  {
+    "name": "Prometheus telemetry poller",
+    "nodes": [
+      {
+        "parameters": {
+          "rule": { "interval": [{ "field": "minutes", "minutesInterval": 1 }] }
+        },
+        "id": "a1000000-0000-4000-8000-000000000001",
+        "name": "Every minute",
+        "type": "n8n-nodes-base.scheduleTrigger",
+        "typeVersion": 1.2,
+        "position": [0, 0]
+      },
+      {
+        "parameters": {
+          "url": "http://host.docker.internal:9090/api/v1/query",
+          "sendQuery": true,
+          "queryParameters": {
+            "parameters": [
+              {
+                "name": "query",
+                "value": "sum(rate(rpc_server_duration_milliseconds_count{rpc_service=\"oteldemo.CheckoutService\", rpc_method=\"PlaceOrder\", rpc_grpc_status_code!=\"0\"}[5m])) / sum(rate(rpc_server_duration_milliseconds_count{rpc_service=\"oteldemo.CheckoutService\", rpc_method=\"PlaceOrder\"}[5m]))"
+              }
+            ]
+          },
+          "options": { "timeout": 10000 }
+        },
+        "id": "a1000000-0000-4000-8000-000000000002",
+        "name": "Checkout failure ratio",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [240, -140]
+      },
+      {
+        "parameters": {
+          "url": "http://host.docker.internal:9090/api/v1/query",
+          "sendQuery": true,
+          "queryParameters": {
+            "parameters": [
+              {
+                "name": "query",
+                "value": "sum by (service_name) (rate(http_server_request_duration_seconds_count[5m]))"
+              }
+            ]
+          },
+          "options": { "timeout": 10000 }
+        },
+        "id": "a1000000-0000-4000-8000-000000000003",
+        "name": "Request rate by service",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [240, 60]
+      },
+      {
+        "parameters": {
+          "jsCode": "// Merge the two Prometheus responses into one telemetry item.\nconst items = $input.all();\nconst failure = items[0]?.json?.data?.result?.[0]?.value?.[1];\nconst rates = {};\nfor (const row of items[1]?.json?.data?.result ?? []) {\n  rates[row.metric.service_name ?? 'unknown'] = Number(row.value[1]);\n}\nreturn [{\n  json: {\n    timestamp: new Date().toISOString(),\n    checkoutFailureRatio: failure === undefined ? null : Number(failure),\n    requestRatePerService: rates,\n    alert: failure !== undefined && Number(failure) >= 0.2,\n  },\n}];"
+        },
+        "id": "a1000000-0000-4000-8000-000000000004",
+        "name": "Summarize telemetry",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [480, -40]
+      }
+    ],
+    "connections": {
+      "Every minute": {
+        "main": [
+          [
+            { "node": "Checkout failure ratio", "type": "main", "index": 0 },
+            { "node": "Request rate by service", "type": "main", "index": 0 }
+          ]
+        ]
+      },
+      "Checkout failure ratio": {
+        "main": [[{ "node": "Summarize telemetry", "type": "main", "index": 0 }]]
+      },
+      "Request rate by service": {
+        "main": [[{ "node": "Summarize telemetry", "type": "main", "index": 0 }]]
+      }
+    },
+    "active": false,
+    "settings": { "executionOrder": "v1" },
+    "staticData": null,
+    "tags": []
+  },
+  {
+    "name": "Prometheus query webhook",
+    "nodes": [
+      {
+        "parameters": {
+          "httpMethod": "POST",
+          "path": "prometheus-query",
+          "responseMode": "responseNode",
+          "options": {}
+        },
+        "id": "b2000000-0000-4000-8000-000000000001",
+        "name": "Webhook",
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2,
+        "position": [0, 0]
+      },
+      {
+        "parameters": {
+          "url": "http://host.docker.internal:9090/api/v1/query",
+          "sendQuery": true,
+          "queryParameters": {
+            "parameters": [
+              { "name": "query", "value": "={{ $json.body.query || 'up' }}" }
+            ]
+          },
+          "options": { "timeout": 10000 }
+        },
+        "id": "b2000000-0000-4000-8000-000000000002",
+        "name": "Query Prometheus",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [240, 0]
+      },
+      {
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify($json) }}",
+          "options": {}
+        },
+        "id": "b2000000-0000-4000-8000-000000000003",
+        "name": "Respond",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.4,
+        "position": [480, 0]
+      }
+    ],
+    "connections": {
+      "Webhook": {
+        "main": [[{ "node": "Query Prometheus", "type": "main", "index": 0 }]]
+      },
+      "Query Prometheus": {
+        "main": [[{ "node": "Respond", "type": "main", "index": 0 }]]
+      }
+    },
+    "active": false,
+    "settings": { "executionOrder": "v1" },
+    "staticData": null,
+    "tags": []
+  }
+]
